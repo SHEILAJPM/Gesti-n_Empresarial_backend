@@ -29,7 +29,8 @@ public record VentaResponse(
         List<Item> items,
         List<Cuota> cuotas,
         // «SON: MIL CIENTO OCHENTA CON 00/100 SOLES», como se imprime en el comprobante
-        String montoEnLetras) {
+        String montoEnLetras,
+        String emitidaPor) {
 
     public record Item(int orden, Long productoId, String codigo, String descripcion, String unidad,
                        BigDecimal cantidad, BigDecimal valorUnitario, BigDecimal valorVenta, BigDecimal igv) {
@@ -43,7 +44,7 @@ public record VentaResponse(
                          BigDecimal montoSinIgv, BigDecimal igv, BigDecimal montoTotal, BigDecimal tasaAplicada,
                          EstadoVenta estado, ComprobanteSunatResponse sunat) {
         this(id, clienteId, documentoCliente, nombreCliente, tipoComprobante, numeroComprobante, fecha, montoSinIgv,
-                igv, montoTotal, tasaAplicada, estado, sunat, FormaPago.CONTADO, null, 0, List.of(), List.of(), null);
+                igv, montoTotal, tasaAplicada, estado, sunat, FormaPago.CONTADO, null, 0, List.of(), List.of(), null, null);
     }
 
     /* Para reportes y pruebas donde el comprobante electrónico no importa */

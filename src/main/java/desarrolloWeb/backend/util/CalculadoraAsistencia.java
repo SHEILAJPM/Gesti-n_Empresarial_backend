@@ -14,6 +14,7 @@ import java.time.YearMonth;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeMap;
 import java.util.stream.Collectors;
 
@@ -22,18 +23,25 @@ import java.util.stream.Collectors;
    - Tardanza: la primera ENTRADA del día llega después de hora de entrada + tolerancia;
      los minutos se cuentan desde la hora de entrada.
    - Horas: suma de los tramos ENTRADA → SALIDA. Un día que termina sin SALIDA no suma y se cuenta aparte.
-   - Falta: día laborable sin ninguna marcación. */
+   - Falta: día laborable sin ninguna marcación ni ausencia aprobada (vacaciones, descanso médico o permiso). */
 public final class CalculadoraAsistencia {
 
     private CalculadoraAsistencia() {
     }
 
     public record Resultado(int diasLaborables, int diasAsistidos, int faltas, int tardanzas, int minutosTardanza,
-                            BigDecimal horasTrabajadas, int diasSinSalida) {
+                            BigDecimal horasTrabajadas, int diasSinSalida, int diasJustificados) {
     }
 
     public static Resultado calcular(List<Marcacion> marcaciones, YearMonth periodo, LocalDate ingreso,
                                      LocalDate cese, LocalDate hoy, LocalTime horaEntrada, int toleranciaMinutos) {
+        return calcular(marcaciones, periodo, ingreso, cese, hoy, horaEntrada, toleranciaMinutos, Set.of());
+    }
+
+    /* justificados: días con una ausencia aprobada; no cuentan como falta */
+    public static Resultado calcular(List<Marcacion> marcaciones, YearMonth periodo, LocalDate ingreso,
+                                     LocalDate cese, LocalDate hoy, LocalTime horaEntrada, int toleranciaMinutos,
+                                     Set<LocalDate> justificados) {
         Map<LocalDate, List<Marcacion>> porDia = marcaciones.stream()
                 .sorted(Comparator.comparing(Marcacion::getFechaHora))
                 .collect(Collectors.groupingBy(m -> m.getFechaHora().toLocalDate(), TreeMap::new, Collectors.toList()));
@@ -70,6 +78,7 @@ public final class CalculadoraAsistencia {
 
         int laborables = 0;
         int faltas = 0;
+        int justificadas = 0;
         LocalDate desde = ingreso != null && ingreso.isAfter(periodo.atDay(1)) ? ingreso : periodo.atDay(1);
         LocalDate hasta = periodo.atEndOfMonth();
         if (cese != null && cese.isBefore(hasta)) hasta = cese;
@@ -78,10 +87,12 @@ public final class CalculadoraAsistencia {
             if (d.getDayOfWeek() == DayOfWeek.SATURDAY || d.getDayOfWeek() == DayOfWeek.SUNDAY) continue;
             laborables++;
             // El día de hoy solo es falta cuando ya pasó la hora de salida; se deja fuera para no adelantarse
-            if (!porDia.containsKey(d) && d.isBefore(hoy)) faltas++;
+            if (!porDia.containsKey(d) && d.isBefore(hoy)) {
+                if (justificados.contains(d)) justificadas++; else faltas++;
+            }
         }
 
         BigDecimal horas = BigDecimal.valueOf(minutosTrabajados).divide(BigDecimal.valueOf(60), 1, RoundingMode.HALF_UP);
-        return new Resultado(laborables, porDia.size(), faltas, tardanzas, minutosTarde, horas, sinSalida);
+        return new Resultado(laborables, porDia.size(), faltas, tardanzas, minutosTarde, horas, sinSalida, justificadas);
     }
 }

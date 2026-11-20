@@ -14,6 +14,7 @@ import desarrolloWeb.backend.repository.IntentoMarcacionRepository;
 import desarrolloWeb.backend.repository.TrabajadorRepository;
 import desarrolloWeb.backend.dto.ResumenAsistenciaResponse;
 import desarrolloWeb.backend.entity.Sede;
+import desarrolloWeb.backend.entity.Ausencia;
 import desarrolloWeb.backend.util.CalculadoraAsistencia;
 import desarrolloWeb.backend.util.CalculadoraPlanilla;
 import desarrolloWeb.backend.repository.MarcacionRepository;
@@ -41,6 +42,7 @@ public class AsistenciaService {
     private final FotoAsistenciaRepository fotoRepository;
     private final TrabajadorRepository trabajadorRepository;
     private final SedeService sedeService;
+    private final AusenciaService ausenciaService;
     private final Clock reloj = Clock.system(PortalService.ZONA);
 
     public AsistenciaService(
@@ -49,7 +51,9 @@ public class AsistenciaService {
             IntentoMarcacionRepository intentoRepository,
             FotoAsistenciaRepository fotoRepository,
             TrabajadorRepository trabajadorRepository,
-            SedeService sedeService) {
+            SedeService sedeService,
+            AusenciaService ausenciaService) {
+        this.ausenciaService = ausenciaService;
         this.trabajadorRepository = trabajadorRepository;
         this.sedeService = sedeService;
         this.personalService = personalService;
@@ -105,17 +109,11 @@ public class AsistenciaService {
                 .orElseThrow(() -> new RecursoNoEncontradoException("No existe la foto " + fotoId));
     }
 
-    /* Resumen del mes por trabajador: días, horas, tardanzas y faltas según el horario de la sede */
+    /* Resumen del mes por trabajador: días, horas, tardanzas y faltas según su horario (o el de la sede).
+       Los días con vacaciones, descanso médico o permiso aprobados no son faltas. */
     @Transactional(readOnly = true)
     public ResumenAsistenciaResponse resumenMensual(int anio, int mes) {
-        if (mes < 1 || mes > 12) {
-            throw new IllegalArgumentException("El mes debe estar entre 1 y 12");
-        }
-        YearMonth periodo = YearMonth.of(anio, mes);
-        LocalDate hoy = LocalDate.now(reloj);
-        if (periodo.isAfter(YearMonth.from(hoy))) {
-            throw new IllegalArgumentException("No hay asistencia de un mes futuro");
-        }
+        YearMonth periodo = validarPeriodo(anio, mes);
         Sede sede = sedeService.activa().orElse(null);
         LocalTime horaEntrada = sede != null ? sede.getHoraEntrada() : LocalTime.of(8, 0);
         int tolerancia = sede != null ? sede.getToleranciaMinutos() : 10;
@@ -123,22 +121,63 @@ public class AsistenciaService {
         Map<Long, List<Marcacion>> porTrabajador = marcacionRepository
                 .findByFechaHoraBetween(periodo.atDay(1).atStartOfDay(), periodo.atEndOfMonth().atTime(LocalTime.MAX))
                 .stream().collect(Collectors.groupingBy(Marcacion::getTrabajadorId));
+        Map<Long, List<Ausencia>> ausencias = ausenciaService.aprobadasDelMes(periodo);
 
         List<ResumenAsistenciaResponse.Fila> filas = trabajadorRepository.findAll().stream()
                 .filter(t -> porTrabajador.containsKey(t.getId())
                         || CalculadoraPlanilla.diasLaborados(t.getFechaIngreso(), t.getFechaCese(), periodo) > 0
                         || (t.getFechaIngreso() == null && t.estaActivo()))
-                .map(t -> {
-                    CalculadoraAsistencia.Resultado r = CalculadoraAsistencia.calcular(
-                            porTrabajador.getOrDefault(t.getId(), List.of()), periodo, t.getFechaIngreso(),
-                            t.getFechaCese(), hoy, horaEntrada, tolerancia);
-                    return new ResumenAsistenciaResponse.Fila(t.getId(), t.getNombres(), t.getDocumentoIdentidad(),
-                            t.getArea(), r.diasLaborables(), r.diasAsistidos(), r.faltas(), r.tardanzas(),
-                            r.minutosTardanza(), r.horasTrabajadas(), r.diasSinSalida());
-                })
+                .map(t -> fila(t, calcular(t, periodo, porTrabajador.getOrDefault(t.getId(), List.of()),
+                        ausencias.getOrDefault(t.getId(), List.of()), horaEntrada, tolerancia)))
                 .sorted(Comparator.comparing(ResumenAsistenciaResponse.Fila::nombres))
                 .toList();
         return new ResumenAsistenciaResponse(anio, mes, horaEntrada, tolerancia, filas);
+    }
+
+    /* Resumen del mes de un solo trabajador (su propio "Mi espacio") */
+    @Transactional(readOnly = true)
+    public ResumenAsistenciaResponse.Fila resumenDe(Trabajador t, int anio, int mes) {
+        YearMonth periodo = validarPeriodo(anio, mes);
+        return fila(t, asistenciaDe(t, periodo));
+    }
+
+    /* Asistencia de un trabajador en el mes, con sus ausencias aprobadas (la usa también la planilla) */
+    @Transactional(readOnly = true)
+    public CalculadoraAsistencia.Resultado asistenciaDe(Trabajador t, YearMonth periodo) {
+        Sede sede = sedeService.activa().orElse(null);
+        LocalTime horaEntrada = sede != null ? sede.getHoraEntrada() : LocalTime.of(8, 0);
+        int tolerancia = sede != null ? sede.getToleranciaMinutos() : 10;
+        List<Marcacion> marcaciones = marcacionRepository.findByTrabajadorIdAndFechaHoraBetweenOrderByFechaHoraAsc(
+                t.getId(), periodo.atDay(1).atStartOfDay(), periodo.atEndOfMonth().atTime(LocalTime.MAX));
+        List<Ausencia> ausencias = ausenciaService.aprobadasDelMes(periodo).getOrDefault(t.getId(), List.of());
+        return calcular(t, periodo, marcaciones, ausencias, horaEntrada, tolerancia);
+    }
+
+    private CalculadoraAsistencia.Resultado calcular(Trabajador t, YearMonth periodo, List<Marcacion> marcaciones,
+                                                     List<Ausencia> ausencias, LocalTime entradaSede, int tolerancia) {
+        // Horario propio del trabajador (turno); si no tiene, el de su sede; si no, el de la principal
+        LocalTime entrada = t.getHoraEntrada() != null ? t.getHoraEntrada()
+                : t.getSedeId() != null ? sedeService.porId(t.getSedeId()).map(Sede::getHoraEntrada).orElse(entradaSede)
+                : entradaSede;
+        return CalculadoraAsistencia.calcular(marcaciones, periodo, t.getFechaIngreso(), t.getFechaCese(),
+                LocalDate.now(reloj), entrada, tolerancia, AusenciaService.diasJustificados(ausencias, periodo));
+    }
+
+    private static ResumenAsistenciaResponse.Fila fila(Trabajador t, CalculadoraAsistencia.Resultado r) {
+        return new ResumenAsistenciaResponse.Fila(t.getId(), t.getNombres(), t.getDocumentoIdentidad(),
+                t.getArea(), r.diasLaborables(), r.diasAsistidos(), r.faltas(), r.tardanzas(),
+                r.minutosTardanza(), r.horasTrabajadas(), r.diasSinSalida(), r.diasJustificados());
+    }
+
+    private YearMonth validarPeriodo(int anio, int mes) {
+        if (mes < 1 || mes > 12) {
+            throw new IllegalArgumentException("El mes debe estar entre 1 y 12");
+        }
+        YearMonth periodo = YearMonth.of(anio, mes);
+        if (periodo.isAfter(YearMonth.from(LocalDate.now(reloj)))) {
+            throw new IllegalArgumentException("No hay asistencia de un mes futuro");
+        }
+        return periodo;
     }
 
     public List<Marcacion> listarTodas() {

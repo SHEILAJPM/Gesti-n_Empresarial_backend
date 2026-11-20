@@ -26,7 +26,8 @@ public record PlanillaResponse(
         int cantidadTrabajadores,
         int pagosRealizados,
         List<Detalle> detalles,
-        List<String> omitidos) {
+        List<String> omitidos,
+        boolean descuentaAsistencia) {
 
     public record Detalle(
             Long id,
@@ -47,13 +48,19 @@ public record PlanillaResponse(
             BigDecimal rentaQuinta,
             BigDecimal neto,
             Long pagoId,
-            String estadoPago) {
+            String estadoPago,
+            int faltas,
+            int diasSinGoce,
+            int minutosTardanza,
+            BigDecimal descuentoInasistencias,
+            BigDecimal descuentoTardanzas) {
 
         public static Detalle de(PlanillaDetalle d, String estadoPago) {
             return new Detalle(d.getId(), d.getTrabajadorId(), d.getNombres(), d.getDocumentoIdentidad(), d.getCargo(),
                     d.getArea(), d.getFechaIngreso(), d.getSueldoBase(), d.getDiasLaborados(), d.getRemuneracionBruta(),
                     d.getSistemaPension(), d.getAfp(), d.getTasaPension(), d.getDescuentoPension(), d.getEssalud(),
-                    d.getRentaQuinta(), d.getNeto(), d.getPagoId(), estadoPago);
+                    d.getRentaQuinta(), d.getNeto(), d.getPagoId(), estadoPago, d.getFaltas(), d.getDiasSinGoce(),
+                    d.getMinutosTardanza(), d.getDescuentoInasistencias(), d.getDescuentoTardanzas());
         }
     }
 }

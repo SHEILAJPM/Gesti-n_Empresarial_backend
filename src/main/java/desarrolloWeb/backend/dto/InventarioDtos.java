@@ -23,16 +23,35 @@ public final class InventarioDtos {
     public enum EstadoStock { SIN_STOCK, BAJO, NORMAL }
 
     /* AJUSTE: cada línea trae el conteo físico y se registra la diferencia */
-    public enum Operacion { ENTRADA, SALIDA, AJUSTE }
+    /* TRASLADO: pasa mercadería del almacén de origen (almacenId) al de destino (almacenDestinoId) */
+    public enum Operacion { ENTRADA, SALIDA, AJUSTE, TRASLADO }
+
+    public record StockEnAlmacen(Long almacenId, String almacen, BigDecimal stock) {
+    }
+
+    public record AlmacenResponse(Long id, String codigo, String nombre, String direccion, Long sedeId, boolean principal,
+                                  boolean activo, int productosConStock) {
+    }
+
+    public record AlmacenRequest(
+            @jakarta.validation.constraints.NotBlank(message = "El código es obligatorio")
+            @jakarta.validation.constraints.Pattern(regexp = "^[A-Z0-9-]{2,20}$", message = "Código de 2 a 20 letras mayúsculas, números o guiones")
+            String codigo,
+            @jakarta.validation.constraints.NotBlank(message = "El nombre es obligatorio")
+            @jakarta.validation.constraints.Size(max = 100, message = "El nombre admite hasta 100 caracteres") String nombre,
+            @jakarta.validation.constraints.Size(max = 200, message = "La dirección admite hasta 200 caracteres") String direccion,
+            Long sedeId) {
+    }
 
     public record ProductoStock(Long id, String codigo, String descripcion, String unidad, boolean activo,
                                 BigDecimal stock, BigDecimal stockMinimo, EstadoStock estado,
-                                LocalDateTime ultimoMovimiento) {
+                                LocalDateTime ultimoMovimiento, List<StockEnAlmacen> porAlmacen) {
     }
 
     public record Movimiento(Long id, LocalDateTime fecha, Tipo tipo, Motivo motivo, String motivoTexto,
                              BigDecimal cantidad, BigDecimal saldo, String referencia, String observacion,
-                             String registradoPor, Long ventaId, Long compraId, Long productoId, String producto) {
+                             String registradoPor, Long ventaId, Long compraId, Long productoId, String producto,
+                             Long almacenId, String almacen, BigDecimal saldoAlmacen) {
     }
 
     public record Kardex(ProductoStock producto, BigDecimal entradas, BigDecimal salidas,
@@ -59,7 +78,15 @@ public final class InventarioDtos {
             String observacion,
             @NotEmpty(message = "Agrega al menos un producto")
             @Size(max = 100, message = "Hasta 100 productos por movimiento")
-            List<@Valid Linea> lineas) {
+            List<@Valid Linea> lineas,
+            // Almacén donde se registra (null = principal); en TRASLADO es el de origen
+            Long almacenId,
+            Long almacenDestinoId) {
+
+        public MovimientoRequest(Operacion operacion, Motivo motivo, Long compraId, String referencia, String observacion,
+                                 List<Linea> lineas) {
+            this(operacion, motivo, compraId, referencia, observacion, lineas, null, null);
+        }
     }
 
     /* Compras recientes para vincular un ingreso; ingresada = ya tiene un ingreso registrado */

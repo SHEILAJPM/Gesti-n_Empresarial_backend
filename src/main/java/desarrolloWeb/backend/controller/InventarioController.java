@@ -37,8 +37,9 @@ public class InventarioController {
     }
 
     @GetMapping("/{productoId}/kardex")
-    public ResponseEntity<Kardex> kardex(@PathVariable Long productoId) {
-        return ResponseEntity.ok(inventarioService.kardex(productoId));
+    public ResponseEntity<Kardex> kardex(@PathVariable Long productoId,
+                                         @org.springframework.web.bind.annotation.RequestParam(required = false) Long almacenId) {
+        return ResponseEntity.ok(inventarioService.kardex(productoId, almacenId));
     }
 
     @GetMapping("/motivos")

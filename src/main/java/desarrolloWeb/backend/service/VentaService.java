@@ -1,5 +1,6 @@
 package desarrolloWeb.backend.service;
 
+import desarrolloWeb.backend.util.UsuarioActual;
 import desarrolloWeb.backend.dto.TicketPromedioResponse;
 import desarrolloWeb.backend.dto.VentaRequest;
 import desarrolloWeb.backend.dto.VentaResponse;
@@ -105,6 +106,8 @@ public class VentaService {
         venta.setEstado(EstadoVenta.EMITIDA);
         venta.setObservaciones(request.observaciones() == null || request.observaciones().isBlank()
                 ? null : request.observaciones().trim());
+        venta.setEmitidaPor(UsuarioActual.nombre());
+        venta.setAlmacenId(request.almacenId());
         lineas.forEach(venta::agregarItem);
         aplicarFormaPago(venta, tipo, request, total);
 
@@ -333,6 +336,7 @@ public class VentaService {
                 items.size(),
                 items,
                 cuotas,
-                completo ? MontoEnLetras.convertir(venta.getMontoTotal()) : null);
+                completo ? MontoEnLetras.convertir(venta.getMontoTotal()) : null,
+                venta.getEmitidaPor());
     }
 }

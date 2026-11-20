@@ -79,6 +79,33 @@ public class PlanillaDetalle {
     @Column(name = "pago_id")
     private Long pagoId;
 
+    // Asistencia del mes (solo si la planilla descuenta asistencia)
+    @Column(nullable = false)
+    private Integer faltas = 0;
+
+    @Column(name = "dias_sin_goce", nullable = false)
+    private Integer diasSinGoce = 0;
+
+    @Column(name = "minutos_tardanza", nullable = false)
+    private Integer minutosTardanza = 0;
+
+    @Column(name = "descuento_inasistencias", nullable = false, precision = 12, scale = 2)
+    private BigDecimal descuentoInasistencias = BigDecimal.ZERO;
+
+    @Column(name = "descuento_tardanzas", nullable = false, precision = 12, scale = 2)
+    private BigDecimal descuentoTardanzas = BigDecimal.ZERO;
+
+    public Integer getFaltas() { return faltas; }
+    public void setFaltas(Integer faltas) { this.faltas = faltas; }
+    public Integer getDiasSinGoce() { return diasSinGoce; }
+    public void setDiasSinGoce(Integer diasSinGoce) { this.diasSinGoce = diasSinGoce; }
+    public Integer getMinutosTardanza() { return minutosTardanza; }
+    public void setMinutosTardanza(Integer minutosTardanza) { this.minutosTardanza = minutosTardanza; }
+    public BigDecimal getDescuentoInasistencias() { return descuentoInasistencias; }
+    public void setDescuentoInasistencias(BigDecimal descuentoInasistencias) { this.descuentoInasistencias = descuentoInasistencias; }
+    public BigDecimal getDescuentoTardanzas() { return descuentoTardanzas; }
+    public void setDescuentoTardanzas(BigDecimal descuentoTardanzas) { this.descuentoTardanzas = descuentoTardanzas; }
+
     public Long getId() {
         return id;
     }

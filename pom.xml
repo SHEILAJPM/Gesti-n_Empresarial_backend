@@ -28,6 +28,10 @@
 	</scm>
 	<properties>
 		<java.version>21</java.version>
+		<!-- H2 2.4 invalida los CHECK de una tabla alterada por Flyway hasta reabrir la base
+		     ("Check constraint invalid" al marcar asistencia en el primer arranque del perfil local).
+		     2.3.232 es la última versión verificada por Flyway. -->
+		<h2.version>2.3.232</h2.version>
 	</properties>
 	<dependencies>
 		<dependency>

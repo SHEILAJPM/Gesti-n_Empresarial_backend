@@ -42,7 +42,8 @@ public class PlanillaController {
     @PostMapping("/generar")
     public ResponseEntity<PlanillaResponse> generar(@Valid @RequestBody GenerarPlanillaRequest datos,
                                                     Authentication autenticacion) {
-        return ResponseEntity.ok(planillaService.generar(datos.anio(), datos.mes(), autenticacion.getName()));
+        return ResponseEntity.ok(planillaService.generar(datos.anio(), datos.mes(), autenticacion.getName(),
+                !Boolean.FALSE.equals(datos.descontarAsistencia())));
     }
 
     @PatchMapping("/{id}/aprobar")

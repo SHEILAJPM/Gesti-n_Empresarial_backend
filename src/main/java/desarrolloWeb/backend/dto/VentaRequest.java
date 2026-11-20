@@ -49,7 +49,14 @@ public record VentaRequest(
         List<Cuota> cuotas,
 
         @Size(max = 250, message = "Las observaciones no pueden superar 250 caracteres")
-        String observaciones) {
+        String observaciones,
+        // Almacén del que sale la mercadería (null = principal)
+        Long almacenId) {
+
+    public VentaRequest(String documentoCliente, String numeroComprobante, BigDecimal montoSinIgv, LocalDate fecha,
+                        List<Item> items, FormaPago formaPago, List<Cuota> cuotas, String observaciones) {
+        this(documentoCliente, numeroComprobante, montoSinIgv, fecha, items, formaPago, cuotas, observaciones, null);
+    }
 
     /* Venta sin detalle, al contado (forma anterior) */
     public VentaRequest(String documentoCliente, String numeroComprobante, BigDecimal montoSinIgv, LocalDate fecha) {

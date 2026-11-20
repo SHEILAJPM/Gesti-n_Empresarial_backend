@@ -10,6 +10,6 @@ public record ResumenAsistenciaResponse(int anio, int mes, LocalTime horaEntrada
 
     public record Fila(Long trabajadorId, String nombres, String documento, String area,
                        int diasLaborables, int diasAsistidos, int faltas, int tardanzas, int minutosTardanza,
-                       BigDecimal horasTrabajadas, int diasSinSalida) {
+                       BigDecimal horasTrabajadas, int diasSinSalida, int diasJustificados) {
     }
 }

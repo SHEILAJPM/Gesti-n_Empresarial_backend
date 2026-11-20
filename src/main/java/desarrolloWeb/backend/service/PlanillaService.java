@@ -1,5 +1,7 @@
 package desarrolloWeb.backend.service;
 
+import desarrolloWeb.backend.util.CalculadoraAsistencia;
+import desarrolloWeb.backend.entity.Ausencia;
 import desarrolloWeb.backend.dto.PlanillaResponse;
 import desarrolloWeb.backend.entity.EstadoPlanilla;
 import desarrolloWeb.backend.entity.Pago;
@@ -44,9 +46,15 @@ public class PlanillaService {
     private final PlanillaDetalleRepository detalleRepository;
     private final ParametrosPlanilla parametros;
 
+    private final AsistenciaService asistenciaService;
+    private final AusenciaService ausenciaService;
+
     public PlanillaService(PlanillaRepository planillaRepository, TrabajadorRepository trabajadorRepository,
                            PagoRepository pagoRepository, PagoService pagoService,
-                           PlanillaDetalleRepository detalleRepository, ParametrosPlanilla parametros) {
+                           PlanillaDetalleRepository detalleRepository, ParametrosPlanilla parametros,
+                           AsistenciaService asistenciaService, AusenciaService ausenciaService) {
+        this.asistenciaService = asistenciaService;
+        this.ausenciaService = ausenciaService;
         this.detalleRepository = detalleRepository;
         this.parametros = parametros;
         this.planillaRepository = planillaRepository;
@@ -69,6 +77,13 @@ public class PlanillaService {
 
     @Transactional
     public PlanillaResponse generar(int anio, int mes, String usuario) {
+        return generar(anio, mes, usuario, false);
+    }
+
+    /* descontarAsistencia: resta faltas injustificadas y días sin goce (sueldo / 30 por día) y tardanzas
+       (sueldo / 30 / 8 / 60 por minuto). Los días con vacaciones, descanso médico o permiso con goce se pagan. */
+    @Transactional
+    public PlanillaResponse generar(int anio, int mes, String usuario, boolean descontarAsistencia) {
         YearMonth periodo = YearMonth.of(anio, mes);
         if (periodo.isAfter(YearMonth.now())) {
             throw new ReglaNegocioException("No se puede generar la planilla de un mes futuro");
@@ -90,11 +105,14 @@ public class PlanillaService {
         planilla.setEstado(EstadoPlanilla.BORRADOR);
         planilla.setFechaGeneracion(LocalDateTime.now());
         planilla.setGeneradaPor(usuario);
+        planilla.setDescuentaAsistencia(descontarAsistencia);
+        Map<Long, List<Ausencia>> ausencias = descontarAsistencia ? ausenciaService.aprobadasDelMes(periodo) : Map.of();
 
         for (Trabajador t : trabajadorRepository.findAll()) {
             int dias = CalculadoraPlanilla.diasLaborados(t.getFechaIngreso(), t.getFechaCese(), periodo);
             if (dias > 0 && motivoOmision(t) == null) {
-                planilla.agregar(crearDetalle(t, dias, periodo));
+                planilla.agregar(crearDetalle(t, dias, periodo, descontarAsistencia,
+                        ausencias.getOrDefault(t.getId(), List.of())));
             }
         }
         if (planilla.getDetalles().isEmpty()) {
@@ -157,9 +175,29 @@ public class PlanillaService {
         return null;
     }
 
-    private PlanillaDetalle crearDetalle(Trabajador t, int dias, YearMonth periodo) {
+    private PlanillaDetalle crearDetalle(Trabajador t, int dias, YearMonth periodo, boolean descontarAsistencia,
+                                         List<Ausencia> ausencias) {
         CalculadoraPlanilla.Parametros p = parametros.vigentes();
-        CalculadoraPlanilla.Calculo base = CalculadoraPlanilla.calcular(t.getSueldo(), dias, t.getSistemaPension(), t.getAfp(), p);
+        int faltas = 0;
+        int sinGoce = 0;
+        int minutosTarde = 0;
+        BigDecimal descInasistencias = BigDecimal.ZERO.setScale(2);
+        BigDecimal descTardanzas = BigDecimal.ZERO.setScale(2);
+        if (descontarAsistencia) {
+            CalculadoraAsistencia.Resultado asistencia = asistenciaService.asistenciaDe(t, periodo);
+            LocalDate desde = t.getFechaIngreso().isAfter(periodo.atDay(1)) ? t.getFechaIngreso() : periodo.atDay(1);
+            LocalDate hasta = t.getFechaCese() != null && t.getFechaCese().isBefore(periodo.atEndOfMonth())
+                    ? t.getFechaCese() : periodo.atEndOfMonth();
+            faltas = asistencia.faltas();
+            sinGoce = AusenciaService.diasSinGoce(ausencias, periodo, desde, hasta);
+            minutosTarde = asistencia.minutosTardanza();
+            // Nunca se descuentan más días de los que se pagan en el mes
+            int noPagados = Math.min(dias, faltas + sinGoce);
+            descInasistencias = CalculadoraPlanilla.descuentoDias(t.getSueldo(), noPagados);
+            descTardanzas = CalculadoraPlanilla.descuentoTardanza(t.getSueldo(), minutosTarde);
+        }
+        CalculadoraPlanilla.Calculo base = CalculadoraPlanilla.calcular(t.getSueldo(), dias, t.getSistemaPension(),
+                t.getAfp(), p, descInasistencias.add(descTardanzas));
 
         // Renta de 5ta: se proyecta el año con lo ya pagado en planillas aprobadas de meses anteriores
         List<PlanillaDetalle> anteriores = detalleRepository.buscarAnterioresDelAnio(
@@ -188,6 +226,11 @@ public class PlanillaService {
         d.setEssalud(c.essalud());
         d.setRentaQuinta(c.rentaQuinta());
         d.setNeto(c.neto());
+        d.setFaltas(faltas);
+        d.setDiasSinGoce(sinGoce);
+        d.setMinutosTardanza(minutosTarde);
+        d.setDescuentoInasistencias(descInasistencias);
+        d.setDescuentoTardanzas(descTardanzas);
         return d;
     }
 
@@ -204,7 +247,8 @@ public class PlanillaService {
         return new PlanillaResponse(p.getId(), p.getAnio(), p.getMes(), p.getEstado(), p.getFechaGeneracion(),
                 p.getGeneradaPor(), p.getFechaAprobacion(), p.getAprobadaPor(), p.getFechaPago(), p.getTotalBruto(),
                 p.getTotalDescuentos(), p.getTotalNeto(), p.getTotalEssalud(), p.getDetalles().size(), pagados,
-                detalles, completo && p.getEstado() == EstadoPlanilla.BORRADOR ? omitidos(p) : List.of());
+                detalles, completo && p.getEstado() == EstadoPlanilla.BORRADOR ? omitidos(p) : List.of(),
+                p.isDescuentaAsistencia());
     }
 
     /* Trabajadores que estuvieron en el periodo pero quedaron fuera por ficha incompleta */

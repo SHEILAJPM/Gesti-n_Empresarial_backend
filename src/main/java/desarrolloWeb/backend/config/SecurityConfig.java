@@ -87,12 +87,28 @@ public class SecurityConfig {
                 .requestMatchers("/api/auth/me", "/api/auth/clave")
                     .authenticated()
 
+                // "Olvidé mi contraseña": público; el pedido le llega al administrador
+                .requestMatchers(HttpMethod.POST, "/api/auth/olvide-clave")
+                    .permitAll()
+
+                // Campana de avisos: cada usuario ve los de su rol
+                .requestMatchers(HttpMethod.GET, "/api/notificaciones")
+                    .authenticated()
+
+                // Tareas: las asignan RRHH, los jefes de área y el administrador; el trabajador las ve en /api/mi/tareas
+                .requestMatchers("/api/tareas", "/api/tareas/**")
+                    .hasAnyRole("ADMIN", "RRHH", "CONTABILIDAD", "ADMINISTRACION")
+
+                // Vacaciones, descansos médicos y permisos: RRHH los aprueba o registra
+                .requestMatchers("/api/ausencias", "/api/ausencias/**")
+                    .hasAnyRole("ADMIN", "RRHH")
+
                 // Portal del trabajador: cada uno solo ve y marca lo suyo (el servicio exige la ficha vinculada)
                 .requestMatchers("/api/mi", "/api/mi/**")
                     .authenticated()
 
                 // Ubicación de la empresa: la consulta RRHH, la cambia solo el administrador
-                .requestMatchers(HttpMethod.GET, "/api/sede")
+                .requestMatchers(HttpMethod.GET, "/api/sede", "/api/sedes")
                     .hasAnyRole("ADMIN", "RRHH")
                 .requestMatchers("/api/sede")
                     .hasRole("ADMIN")
@@ -117,6 +133,22 @@ public class SecurityConfig {
 
                 // Inventario: Almacén registra ingresos, salidas y conteos; quien vende, factura o revisa consulta el stock.
                 // La lista de compras para vincular ingresos solo la ve quien recibe mercadería
+                // Almacenes: los consulta quien ve el inventario; los crea o desactiva Administración
+                .requestMatchers(HttpMethod.GET, "/api/almacenes")
+                    .hasAnyRole("ADMIN", "ADMINISTRACION", "CONTABILIDAD", "ALMACEN", "VENDEDOR")
+                .requestMatchers("/api/almacenes", "/api/almacenes/**")
+                    .hasAnyRole("ADMIN", "ADMINISTRACION")
+
+                // Cotizaciones: las arman quienes venden; Contabilidad las consulta
+                .requestMatchers(HttpMethod.GET, "/api/cotizaciones", "/api/cotizaciones/**")
+                    .hasAnyRole("ADMIN", "CONTABILIDAD", "ADMINISTRACION", "VENDEDOR")
+                .requestMatchers("/api/cotizaciones", "/api/cotizaciones/**")
+                    .hasAnyRole("ADMIN", "ADMINISTRACION", "VENDEDOR")
+
+                // Órdenes de compra: las piden Administración y Almacén, las aprueba Contabilidad (el servicio afina cada paso)
+                .requestMatchers("/api/ordenes-compra", "/api/ordenes-compra/**")
+                    .hasAnyRole("ADMIN", "ADMINISTRACION", "CONTABILIDAD", "ALMACEN")
+
                 .requestMatchers(HttpMethod.GET, "/api/inventario/compras")
                     .hasAnyRole("ADMIN", "ADMINISTRACION", "ALMACEN")
                 .requestMatchers(HttpMethod.GET, "/api/inventario", "/api/inventario/**")
@@ -144,6 +176,14 @@ public class SecurityConfig {
 
                 // Notas de crédito y débito: las emite quien factura y también Contabilidad (corrige comprobantes)
                 .requestMatchers("/api/notas", "/api/notas/**")
+                    .hasAnyRole("ADMIN", "CONTABILIDAD", "ADMINISTRACION")
+
+                // Metas y comisiones: las fijan las áreas; Contabilidad programa el pago (el servicio lo controla)
+                .requestMatchers("/api/metas", "/api/metas/**")
+                    .hasAnyRole("ADMIN", "ADMINISTRACION", "CONTABILIDAD")
+
+                // Reportes comerciales (ventas por vendedor y por producto): las áreas, no el personal de ventas
+                .requestMatchers(HttpMethod.GET, "/api/ventas/reportes/por-vendedor", "/api/ventas/reportes/por-producto")
                     .hasAnyRole("ADMIN", "CONTABILIDAD", "ADMINISTRACION")
 
                 .requestMatchers(HttpMethod.PATCH, "/api/ventas/*/anular")
@@ -185,7 +225,8 @@ public class SecurityConfig {
                     .hasAnyRole("ADMIN", "RRHH")
 
                 .requestMatchers(
-                    "/api/pagos", "/api/pagos/**"
+                    "/api/pagos", "/api/pagos/**",
+                    "/api/conciliacion", "/api/conciliacion/**"
                 ).hasAnyRole("ADMIN", "CONTABILIDAD")
 
                 .requestMatchers("/api/**")

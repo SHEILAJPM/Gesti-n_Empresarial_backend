@@ -102,7 +102,8 @@ public class PortalService {
         Trabajador trabajador = trabajadorDe(usuario);
         List<Marcacion> hoy = marcacionesDelDia(trabajador.getId(), LocalDate.now(reloj));
         return new MiPerfilResponse(usuario.getUsername(), usuario.getRol(), TrabajadorResponse.de(trabajador),
-                sedeService.activa().map(SedeResponse::de).orElse(null), siguienteTipo(hoy), hoy);
+                sedeService.porId(trabajador.getSedeId()).or(sedeService::activa).map(SedeResponse::de).orElse(null),
+                siguienteTipo(hoy), hoy);
     }
 
     /* Para marcar hacen falta las dos cosas: estar dentro del radio de la sede y tomarse la foto en ese momento.
@@ -113,8 +114,12 @@ public class PortalService {
         if (!trabajador.estaActivo()) {
             throw new ReglaNegocioException("Tu ficha está dada de baja; no puedes registrar asistencia");
         }
-        Sede sede = sedeService.activa().orElseThrow(() -> new ReglaNegocioException(
-                "La empresa todavía no configuró su ubicación. Avisa al administrador."));
+        // Marca en su sede asignada; sin sede asignada, en la sede activa más cercana
+        Sede sede = (trabajador.getSedeId() != null ? sedeService.porId(trabajador.getSedeId())
+                : sedeService.masCercana(ubicacion.latitud(), ubicacion.longitud()))
+                .or(sedeService::activa)
+                .orElseThrow(() -> new ReglaNegocioException(
+                        "La empresa todavía no configuró su ubicación. Avisa al administrador."));
         byte[] imagen = FotoMarcacion.validar(ubicacion.foto());
 
         LocalDateTime ahora = LocalDateTime.now(reloj);

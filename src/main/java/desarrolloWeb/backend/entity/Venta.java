@@ -70,6 +70,20 @@ public class Venta {
     @Column(length = 250)
     private String observaciones;
 
+    /* Usuario que emitió el comprobante */
+    @Column(name = "emitida_por", length = 50)
+    private String emitidaPor;
+
+    /* Almacén del que sale la mercadería (null = principal) */
+    @Column(name = "almacen_id")
+    private Long almacenId;
+
+    public Long getAlmacenId() { return almacenId; }
+    public void setAlmacenId(Long almacenId) { this.almacenId = almacenId; }
+
+    public String getEmitidaPor() { return emitidaPor; }
+    public void setEmitidaPor(String emitidaPor) { this.emitidaPor = emitidaPor; }
+
     // Detalle del comprobante; las ventas registradas antes de la V9 no tienen líneas
     @OneToMany(mappedBy = "venta", cascade = CascadeType.ALL, orphanRemoval = true)
     @OrderBy("orden ASC")

@@ -1,5 +1,11 @@
 package desarrolloWeb.backend.service;
 
+import desarrolloWeb.backend.entity.Almacen;
+import desarrolloWeb.backend.entity.StockAlmacen;
+import desarrolloWeb.backend.repository.AlmacenRepository;
+import desarrolloWeb.backend.repository.StockAlmacenRepository;
+import desarrolloWeb.backend.dto.InventarioDtos.StockEnAlmacen;
+
 import desarrolloWeb.backend.dto.InventarioDtos.CompraParaIngreso;
 import desarrolloWeb.backend.dto.InventarioDtos.EstadoStock;
 import desarrolloWeb.backend.dto.InventarioDtos.Kardex;
@@ -62,13 +68,18 @@ public class InventarioService {
     private final ProductoRepository productoRepository;
     private final MovimientoStockRepository movimientoRepository;
     private final CompraRepository compraRepository;
+    private final AlmacenRepository almacenRepository;
+    private final StockAlmacenRepository stockAlmacenRepository;
     private final Clock reloj = Clock.system(PortalService.ZONA);
 
     @PersistenceContext
     private EntityManager entityManager;
 
     public InventarioService(ProductoRepository productoRepository, MovimientoStockRepository movimientoRepository,
-                             CompraRepository compraRepository) {
+                             CompraRepository compraRepository, AlmacenRepository almacenRepository,
+                             StockAlmacenRepository stockAlmacenRepository) {
+        this.almacenRepository = almacenRepository;
+        this.stockAlmacenRepository = stockAlmacenRepository;
         this.productoRepository = productoRepository;
         this.movimientoRepository = movimientoRepository;
         this.compraRepository = compraRepository;
@@ -82,25 +93,38 @@ public class InventarioService {
         for (Object[] fila : movimientoRepository.ultimoMovimientoPorProducto()) {
             ultimos.put((Long) fila[0], (LocalDateTime) fila[1]);
         }
+        Map<Long, List<StockAlmacen>> filas = stockAlmacenRepository.findAll().stream()
+                .collect(java.util.stream.Collectors.groupingBy(StockAlmacen::getProductoId));
+        Map<Long, Almacen> almacenes = almacenesPorId();
         return productoRepository.findAllByOrderByDescripcionAsc().stream()
                 .filter(Producto::manejaStock)
-                .map(p -> stockDe(p, ultimos.get(p.getId())))
+                .map(p -> stockDe(p, ultimos.get(p.getId()), porAlmacen(p, filas.getOrDefault(p.getId(), List.of()), almacenes)))
                 .toList();
     }
 
     @Transactional(readOnly = true)
     public Kardex kardex(Long productoId) {
+        return kardex(productoId, null);
+    }
+
+    /* almacenId null = todos los almacenes */
+    @Transactional(readOnly = true)
+    public Kardex kardex(Long productoId, Long almacenId) {
         Producto producto = productoRepository.findById(productoId)
                 .orElseThrow(() -> new RecursoNoEncontradoException("No existe el producto " + productoId));
         if (!producto.manejaStock()) {
             throw new ReglaNegocioException(producto.getDescripcion() + " es un servicio: no maneja stock");
         }
+        Long principalId = almacenId == null ? null : principal().getId();
         List<Movimiento> movimientos = movimientoRepository.findTop500ByProductoIdOrderByFechaDescIdDesc(productoId)
-                .stream().map(InventarioService::toResponse).toList();
+                .stream()
+                .filter(m -> almacenId == null || almacenId.equals(m.getAlmacen() != null ? m.getAlmacen().getId() : principalId))
+                .map(InventarioService::toResponse).toList();
         BigDecimal entradas = sumar(movimientos, Tipo.ENTRADA);
         BigDecimal salidas = sumar(movimientos, Tipo.SALIDA);
         LocalDateTime ultimo = movimientos.isEmpty() ? null : movimientos.get(0).fecha();
-        return new Kardex(stockDe(producto, ultimo), entradas, salidas, movimientos);
+        return new Kardex(stockDe(producto, ultimo, porAlmacen(producto, stockAlmacenRepository.findByProductoId(productoId),
+                almacenesPorId())), entradas, salidas, movimientos);
     }
 
     public Motivos motivos() {
@@ -138,7 +162,18 @@ public class InventarioService {
     @Transactional
     public List<Movimiento> registrar(MovimientoRequest datos, String usuario) {
         Operacion operacion = datos.operacion();
-        Motivo motivo = motivoDe(datos);
+        Almacen almacen = almacenActivo(datos.almacenId());
+        Almacen destino = null;
+        if (operacion == Operacion.TRASLADO) {
+            if (datos.almacenDestinoId() == null) {
+                throw new IllegalArgumentException("Elige el almacén de destino");
+            }
+            destino = almacenActivo(datos.almacenDestinoId());
+            if (destino.getId().equals(almacen.getId())) {
+                throw new IllegalArgumentException("El almacén de destino debe ser distinto al de origen");
+            }
+        }
+        Motivo motivo = operacion == Operacion.TRASLADO ? Motivo.TRASLADO_SALIDA : motivoDe(datos);
         Compra compra = null;
         if (datos.compraId() != null) {
             if (motivo != Motivo.COMPRA) {
@@ -180,8 +215,10 @@ public class InventarioService {
                 throw new IllegalArgumentException(p.getDescripcion() + " está desactivado: actívalo antes de ingresarle stock");
             }
             BigDecimal cantidad = cantidades.get(p.getId());
-            if (operacion == Operacion.SALIDA && p.getStock().compareTo(cantidad) < 0) {
-                faltantes.add(faltante(p, cantidad));
+            BigDecimal disponible = stockEn(p, almacen).getStock();
+            if ((operacion == Operacion.SALIDA || operacion == Operacion.TRASLADO) && disponible.compareTo(cantidad) < 0) {
+                faltantes.add(p.getCodigo() + " " + p.getDescripcion() + " (hay " + texto(disponible) + " en "
+                        + almacen.getNombre() + ", se necesitan " + texto(cantidad) + ")");
             }
         }
         if (!faltantes.isEmpty()) {
@@ -193,16 +230,22 @@ public class InventarioService {
             Producto p = productos.get(e.getKey());
             BigDecimal cantidad = e.getValue();
             if (operacion == Operacion.AJUSTE) {
-                // Se registra solo la diferencia entre lo contado y lo que dice el sistema
-                BigDecimal diferencia = cantidad.subtract(p.getStock());
+                // Se registra solo la diferencia entre lo contado en ese almacén y lo que dice el sistema
+                BigDecimal diferencia = cantidad.subtract(stockEn(p, almacen).getStock());
                 if (diferencia.signum() == 0) {
                     continue;
                 }
-                hechos.add(toResponse(mover(p, diferencia.signum() > 0 ? Tipo.ENTRADA : Tipo.SALIDA, Motivo.AJUSTE,
+                hechos.add(toResponse(mover(p, almacen, diferencia.signum() > 0 ? Tipo.ENTRADA : Tipo.SALIDA, Motivo.AJUSTE,
                         diferencia.abs(), null, null, referencia, observacion, usuario)));
+            } else if (operacion == Operacion.TRASLADO) {
+                String ref = referencia != null ? referencia : recortar(almacen.getNombre() + " → " + destino.getNombre(), 80);
+                hechos.add(toResponse(mover(p, almacen, Tipo.SALIDA, Motivo.TRASLADO_SALIDA, cantidad, null, null, ref,
+                        observacion, usuario)));
+                hechos.add(toResponse(mover(p, destino, Tipo.ENTRADA, Motivo.TRASLADO_ENTRADA, cantidad, null, null, ref,
+                        observacion, usuario)));
             } else {
                 Tipo tipo = operacion == Operacion.ENTRADA ? Tipo.ENTRADA : Tipo.SALIDA;
-                hechos.add(toResponse(mover(p, tipo, motivo, cantidad, null, compra, referencia, observacion, usuario)));
+                hechos.add(toResponse(mover(p, almacen, tipo, motivo, cantidad, null, compra, referencia, observacion, usuario)));
             }
         }
         return hechos;
@@ -227,6 +270,7 @@ public class InventarioService {
         }
         Map<Long, Producto> productos = bloquear(vendido.keySet());
         productos.values().removeIf(p -> !p.manejaStock());
+        Almacen almacen = almacenActivo(venta.getAlmacenId());
         List<String> faltantes = new ArrayList<>();
         for (Producto p : productos.values()) {
             if (!p.getUnidad().equals(unidades.get(p.getId()))) {
@@ -234,8 +278,11 @@ public class InventarioService {
                         + " pero su stock se controla en " + p.getUnidad() + ": usa la misma unidad");
             }
             BigDecimal cantidad = vendido.get(p.getId());
-            if (p.getStock().compareTo(cantidad) < 0) {
-                faltantes.add(faltante(p, cantidad));
+            BigDecimal disponible = stockEn(p, almacen).getStock();
+            if (disponible.compareTo(cantidad) < 0) {
+                faltantes.add(p.getCodigo() + " " + p.getDescripcion() + " (hay " + texto(disponible)
+                        + (almacen.isPrincipal() && almacenRepository.count() <= 1 ? "" : " en " + almacen.getNombre())
+                        + ", se necesitan " + texto(cantidad) + ")");
             }
         }
         if (!faltantes.isEmpty()) {
@@ -244,8 +291,8 @@ public class InventarioService {
         }
         String usuario = usuarioActual();
         for (Producto p : productos.values()) {
-            mover(p, Tipo.SALIDA, Motivo.VENTA, vendido.get(p.getId()), venta, null, venta.getNumeroComprobante(), null,
-                    usuario);
+            mover(p, almacen, Tipo.SALIDA, Motivo.VENTA, vendido.get(p.getId()), venta, null, venta.getNumeroComprobante(),
+                    null, usuario);
         }
     }
 
@@ -293,9 +340,17 @@ public class InventarioService {
             return;
         }
         Map<Long, Producto> productos = bloquear(cantidades.keySet());
+        // Vuelve al almacén del que salió con la venta
+        Map<Long, Almacen> origen = new HashMap<>();
+        for (MovimientoStock m : movimientoRepository.findByVentaId(venta.getId())) {
+            if (m.getTipo() == Tipo.SALIDA && m.getAlmacen() != null) {
+                origen.putIfAbsent(m.getProducto().getId(), m.getAlmacen());
+            }
+        }
         String usuario = usuarioActual();
         for (Map.Entry<Long, BigDecimal> e : cantidades.entrySet()) {
-            mover(productos.get(e.getKey()), Tipo.ENTRADA, motivo, e.getValue(), venta, null, referencia, null, usuario);
+            Almacen almacen = origen.containsKey(e.getKey()) ? origen.get(e.getKey()) : principal();
+            mover(productos.get(e.getKey()), almacen, Tipo.ENTRADA, motivo, e.getValue(), venta, null, referencia, null, usuario);
         }
     }
 
@@ -334,13 +389,19 @@ public class InventarioService {
         return productos;
     }
 
-    private MovimientoStock mover(Producto p, Tipo tipo, Motivo motivo, BigDecimal cantidad, Venta venta, Compra compra,
-                                  String referencia, String observacion, String usuario) {
+    /* Mueve el stock del producto en un almacén y el total de la empresa. El producto ya está bloqueado. */
+    private MovimientoStock mover(Producto p, Almacen almacen, Tipo tipo, Motivo motivo, BigDecimal cantidad, Venta venta,
+                                  Compra compra, String referencia, String observacion, String usuario) {
+        StockAlmacen fila = stockEn(p, almacen);
+        BigDecimal saldoAlmacen = (tipo == Tipo.ENTRADA ? fila.getStock().add(cantidad) : fila.getStock().subtract(cantidad))
+                .setScale(3, RoundingMode.HALF_UP);
         BigDecimal saldo = (tipo == Tipo.ENTRADA ? p.getStock().add(cantidad) : p.getStock().subtract(cantidad))
                 .setScale(3, RoundingMode.HALF_UP);
-        if (saldo.signum() < 0) {
-            throw new ReglaNegocioException("No hay stock suficiente: " + faltante(p, cantidad));
+        if (saldo.signum() < 0 || saldoAlmacen.signum() < 0) {
+            throw new ReglaNegocioException("No hay stock suficiente en " + almacen.getNombre() + ": " + faltante(p, cantidad));
         }
+        fila.setStock(saldoAlmacen);
+        stockAlmacenRepository.save(fila);
         p.setStock(saldo);
         MovimientoStock m = new MovimientoStock();
         m.setProducto(p);
@@ -349,6 +410,8 @@ public class InventarioService {
         m.setMotivo(motivo);
         m.setCantidad(cantidad.setScale(3, RoundingMode.HALF_UP));
         m.setSaldo(saldo);
+        m.setAlmacen(almacen);
+        m.setSaldoAlmacen(saldoAlmacen);
         m.setVenta(venta);
         m.setCompra(compra);
         m.setReferencia(referencia);
@@ -379,9 +442,9 @@ public class InventarioService {
         return EstadoStock.NORMAL;
     }
 
-    private static ProductoStock stockDe(Producto p, LocalDateTime ultimoMovimiento) {
+    private static ProductoStock stockDe(Producto p, LocalDateTime ultimoMovimiento, List<StockEnAlmacen> porAlmacen) {
         return new ProductoStock(p.getId(), p.getCodigo(), p.getDescripcion(), p.getUnidad(), p.isActivo(), p.getStock(),
-                p.getStockMinimo(), estado(p), ultimoMovimiento);
+                p.getStockMinimo(), estado(p), ultimoMovimiento, porAlmacen);
     }
 
     private static Movimiento toResponse(MovimientoStock m) {
@@ -389,7 +452,73 @@ public class InventarioService {
         return new Movimiento(m.getId(), m.getFecha(), m.getTipo(), m.getMotivo(), m.getMotivo().getTexto(),
                 m.getCantidad(), m.getSaldo(), m.getReferencia(), m.getObservacion(), m.getRegistradoPor(),
                 m.getVenta() == null ? null : m.getVenta().getId(), m.getCompra() == null ? null : m.getCompra().getId(),
-                p.getId(), p.getDescripcion());
+                p.getId(), p.getDescripcion(), m.getAlmacen() == null ? null : m.getAlmacen().getId(),
+                m.getAlmacen() == null ? null : m.getAlmacen().getNombre(),
+                m.getSaldoAlmacen() != null ? m.getSaldoAlmacen() : m.getSaldo());
+    }
+
+    // ---------- Almacenes ----------
+
+    /* Almacén principal; si no existe (base nueva o pruebas) se crea */
+    Almacen principal() {
+        return almacenRepository.findFirstByPrincipalTrueOrderByIdAsc().orElseGet(() -> {
+            Almacen a = new Almacen();
+            a.setCodigo("PRINCIPAL");
+            a.setNombre("Almacén principal");
+            a.setPrincipal(true);
+            return almacenRepository.save(a);
+        });
+    }
+
+    /* null = principal. Un almacén desactivado no recibe ni entrega mercadería. */
+    private Almacen almacenActivo(Long id) {
+        if (id == null) {
+            return principal();
+        }
+        Almacen a = almacenRepository.findById(id)
+                .orElseThrow(() -> new RecursoNoEncontradoException("No existe el almacén " + id));
+        if (!a.isActivo()) {
+            throw new ReglaNegocioException(a.getNombre() + " está desactivado");
+        }
+        return a;
+    }
+
+    /* Fila de stock del producto en el almacén. Un producto sin filas (inventario anterior a los almacenes)
+       tiene todo su stock en el principal. */
+    private StockAlmacen stockEn(Producto p, Almacen almacen) {
+        return stockAlmacenRepository.findByProductoIdAndAlmacenId(p.getId(), almacen.getId()).orElseGet(() -> {
+            if (!stockAlmacenRepository.existsByProductoId(p.getId())) {
+                Almacen principal = principal();
+                StockAlmacen base = stockAlmacenRepository.save(new StockAlmacen(p.getId(), principal.getId(), p.getStock()));
+                if (principal.getId().equals(almacen.getId())) {
+                    return base;
+                }
+            }
+            return stockAlmacenRepository.save(new StockAlmacen(p.getId(), almacen.getId(), BigDecimal.ZERO.setScale(3)));
+        });
+    }
+
+    private Map<Long, Almacen> almacenesPorId() {
+        Map<Long, Almacen> mapa = new HashMap<>();
+        almacenRepository.findAll().forEach(a -> mapa.put(a.getId(), a));
+        return mapa;
+    }
+
+    private List<StockEnAlmacen> porAlmacen(Producto p, List<StockAlmacen> filas, Map<Long, Almacen> almacenes) {
+        if (filas.isEmpty()) {
+            if (p.getStock().signum() == 0) {
+                return List.of();
+            }
+            Almacen principal = almacenes.values().stream().filter(Almacen::isPrincipal).findFirst().orElse(null);
+            return List.of(new StockEnAlmacen(principal == null ? null : principal.getId(),
+                    principal == null ? "Almacén principal" : principal.getNombre(), p.getStock()));
+        }
+        return filas.stream()
+                .filter(f -> f.getStock().signum() != 0)
+                .map(f -> new StockEnAlmacen(f.getAlmacenId(),
+                        almacenes.containsKey(f.getAlmacenId()) ? almacenes.get(f.getAlmacenId()).getNombre() : "#" + f.getAlmacenId(),
+                        f.getStock()))
+                .toList();
     }
 
     private static BigDecimal sumar(List<Movimiento> movimientos, Tipo tipo) {

@@ -34,6 +34,9 @@ public class MovimientoStock {
         CONSUMO_INTERNO("Consumo interno", Tipo.SALIDA, true),
         // Entrada o salida según el conteo físico
         AJUSTE("Ajuste por conteo físico", null, false),
+        // Traslado entre almacenes: salida del origen y entrada al destino (se registran juntos)
+        TRASLADO_SALIDA("Traslado a otro almacén", Tipo.SALIDA, false),
+        TRASLADO_ENTRADA("Traslado desde otro almacén", Tipo.ENTRADA, false),
         OTRO("Otro", null, true);
 
         private final String texto;
@@ -60,6 +63,20 @@ public class MovimientoStock {
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "producto_id", nullable = false)
     private Producto producto;
+
+    /* Almacén donde ocurrió (null solo en datos muy antiguos: se toman como del principal) */
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "almacen_id")
+    private Almacen almacen;
+
+    /* Saldo del producto en ese almacén después del movimiento; saldo es el total de la empresa */
+    @Column(name = "saldo_almacen", precision = 12, scale = 3)
+    private BigDecimal saldoAlmacen;
+
+    public Almacen getAlmacen() { return almacen; }
+    public void setAlmacen(Almacen almacen) { this.almacen = almacen; }
+    public BigDecimal getSaldoAlmacen() { return saldoAlmacen; }
+    public void setSaldoAlmacen(BigDecimal saldoAlmacen) { this.saldoAlmacen = saldoAlmacen; }
 
     @Column(nullable = false)
     private LocalDateTime fecha;

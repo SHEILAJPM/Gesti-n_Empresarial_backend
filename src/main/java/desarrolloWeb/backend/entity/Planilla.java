@@ -43,6 +43,13 @@ public class Planilla {
     @Column(name = "generada_por", nullable = false, length = 50)
     private String generadaPor;
 
+    /* true: se descontaron faltas, días sin goce y tardanzas según la asistencia */
+    @Column(name = "descuenta_asistencia", nullable = false)
+    private boolean descuentaAsistencia;
+
+    public boolean isDescuentaAsistencia() { return descuentaAsistencia; }
+    public void setDescuentaAsistencia(boolean descuentaAsistencia) { this.descuentaAsistencia = descuentaAsistencia; }
+
     @Column(name = "fecha_aprobacion")
     private LocalDateTime fechaAprobacion;
 

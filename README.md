@@ -30,6 +30,13 @@ Frontend (Angular): [Gesti-n_Empresarial_Frontend](https://github.com/SHEILAJPM/
 | Pagos | Pagos programados a trabajadores y proveedores |
 | Panel | Métricas generales del negocio |
 | Consultas | Autocompleta el nombre por DNI y la razón social y dirección por RUC |
+| Tareas | RRHH, Contabilidad, Administración y el administrador asignan tareas (prioridad y fecha límite) a cualquier trabajador activo. El trabajador las ve en su portal, las empieza y las termina con un comentario |
+| Vacaciones y permisos | El trabajador pide vacaciones (30 días al año, con saldo), descanso médico o permisos con o sin goce; RRHH aprueba (o rechaza con motivo) y también registra ausencias ya aprobadas para justificar faltas. No se permiten cruces de fechas |
+| Planilla con asistencia | Al generarla se pueden descontar las faltas injustificadas y los permisos sin goce (sueldo / 30 por día) y las tardanzas (sueldo / 30 / 8 / 60 por minuto), según las marcaciones y el horario de cada trabajador (turno propio o el de la sede). Los días con ausencia aprobada con goce se pagan |
+| Bitácora | Registra cada cambio hecho por la API (POST, PUT, PATCH, DELETE) y cada intento de inicio de sesión: usuario, fecha, ruta, resultado e IP. Solo la consulta el administrador |
+| Avisos | Campana con los pendientes de cada rol: documentos vencidos, solicitudes por aprobar, planillas en borrador, pagos y cuotas vencidas, stock bajo, ventas por despachar, tareas y boletas nuevas |
+| Reportes de ventas | Ventas por vendedor (cada comprobante guarda quién lo emitió) y por producto; ventas con mercadería sin guía para Almacén |
+| Olvidé mi contraseña | Pedido público desde el login que le llega al administrador; al restablecer la clave queda atendido. No revela si la cuenta existe |
 
 ## Requisitos
 
@@ -51,7 +58,7 @@ Flyway crea o actualiza las tablas al arrancar.
 
 ### Opción 2: sin internet (perfil `local`)
 
-Usa una base H2 guardada en `data/` con el mismo esquema y datos de ejemplo (clientes, proveedores, compras y ventas):
+Usa una base H2 guardada en `data/` con el mismo esquema y datos de ejemplo para recorrer los flujos de cada rol: clientes, proveedores, compras y ventas, cinco trabajadores (uno con la ficha incompleta), documentos vencidos y por vencer, la sede (Plaza de Armas de Lima, radio de 300 m) productos con stock (uno bajo el mínimo y otro agotado), marcaciones de octubre y noviembre con faltas y tardanzas, un turno propio, vacaciones y permisos (aprobados y por aprobar) y tareas asignadas:
 
 ```bash
 ./mvnw spring-boot:run -Dspring-boot.run.profiles=local
@@ -92,7 +99,13 @@ Al arrancar por primera vez se crean estos usuarios, solo si no existen y solo s
 | `contabilidad1` | CONTABILIDAD | `CONTABILIDAD_PASSWORD` |
 | `administracion1` | ADMINISTRACION | `ADMINISTRACION_PASSWORD` |
 
-Las contraseñas no están en el código. En el perfil `local` (base H2 en tu computadora) se usan las de desarrollo: `Admin123`, `Rrhh123`, `Conta123` y `AdminArea123`.
+Las contraseñas no están en el código. En el perfil `local` (base H2 en tu computadora) se usan las de desarrollo: `Admin123`, `Rrhh123`, `Conta123` y `AdminArea123`. Ese perfil crea además una cuenta por cada rol del personal, ligada a su ficha de los datos de ejemplo:
+
+| Usuario | Clave | Rol | Ficha |
+|---|---|---|---|
+| `vendedor1` | `Vende123` | VENDEDOR | Rosa Quispe Huamán |
+| `almacen1` | `Almacen123` | ALMACEN | Miguel Torres Salazar |
+| `trabajador1` | `Trabaja123` | TRABAJADOR | Ana Flores Ramírez |
 
 Los roles `TRABAJADOR`, `VENDEDOR` y `ALMACEN` son del personal: cada cuenta va vinculada a la ficha de un trabajador y usa el portal (`/api/mi/**`). Además, `VENDEDOR` emite boletas y facturas, registra clientes nuevos y emite guías; `ALMACEN` lleva el inventario (ingresos, salidas y conteos), consulta ventas, clientes y productos y emite guías de remisión. Al iniciar sesión, Almacén entra directo a Inventario y el vendedor a Ventas.
 
@@ -140,6 +153,13 @@ Todos devuelven JSON. Los errores tienen siempre la misma forma: `{ timestamp, s
 | Consultas | `GET /api/consultas/documento/{dni o ruc}` |
 | Usuarios | `GET/POST /api/usuarios`, `PATCH /api/usuarios/{id}/estado`, `PATCH /api/usuarios/{id}/trabajador`, `PUT /api/usuarios/{id}/clave` (restablecer) |
 | Panel | `GET /api/dashboard` |
+| Tareas | `GET/POST /api/tareas`, `PUT /api/tareas/{id}`, `PATCH /api/tareas/{id}/cancelar`, `GET /api/tareas/asignables` |
+| Ausencias | `GET/POST /api/ausencias`, `PATCH /api/ausencias/{id}/resolver`, `PATCH /api/ausencias/{id}/anular`, `GET /api/ausencias/saldo/{trabajadorId}?anio=` |
+| Mi espacio | `GET /api/mi/tareas`, `PATCH /api/mi/tareas/{id}/estado`, `GET/POST /api/mi/ausencias`, `PATCH /api/mi/ausencias/{id}/retirar`, `GET /api/mi/vacaciones?anio=`, `GET /api/mi/asistencia/resumen?anio=&mes=` |
+| Avisos | `GET /api/notificaciones` |
+| Bitácora | `GET /api/bitacora?desde=&hasta=&usuario=&limite=` |
+| Reportes de ventas | `GET /api/ventas/reportes/por-vendedor`, `GET /api/ventas/reportes/por-producto` (`?desde=&hasta=`), `GET /api/ventas/por-despachar` |
+| Contraseña olvidada | `POST /api/auth/olvide-clave` (público), `GET /api/usuarios/solicitudes-clave` |
 
 Ejemplo:
 
@@ -171,6 +191,6 @@ src/main/java/desarrolloWeb/backend/
 ├── service/      Lógica del negocio
 └── util/         Cálculos de planilla e IGV, validación de documentos, XML UBL
 src/main/resources/db/
-├── migration/      Esquema (Flyway V1 a V5)
+├── migration/      Esquema (Flyway V1 a V14)
 └── datos-ejemplo/  Datos del perfil local
 ```

@@ -8,4 +8,8 @@ import java.util.Optional;
 public interface SedeRepository extends JpaRepository<Sede, Long> {
 
     Optional<Sede> findFirstByActivaTrueOrderByIdAsc();
+
+    java.util.List<Sede> findByActivaTrueOrderByIdAsc();
+
+    java.util.List<Sede> findAllByOrderByIdAsc();
 }

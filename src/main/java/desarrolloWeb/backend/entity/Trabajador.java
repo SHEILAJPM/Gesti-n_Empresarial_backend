@@ -9,6 +9,7 @@ import jakarta.persistence.Table;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.time.LocalTime;
 
 @Entity
 @Table(name = "trabajadores")
@@ -69,6 +70,25 @@ public class Trabajador {
 
     @Column(name = "motivo_cese", length = 250)
     private String motivoCese;
+
+    /* Turno propio; sin él se usa el horario de la sede */
+    @Column(name = "hora_entrada")
+    private LocalTime horaEntrada;
+
+    @Column(name = "hora_salida")
+    private LocalTime horaSalida;
+
+    /* Sede donde marca y cuyo horario usa; null = la más cercana / la principal */
+    @Column(name = "sede_id")
+    private Long sedeId;
+
+    public Long getSedeId() { return sedeId; }
+    public void setSedeId(Long sedeId) { this.sedeId = sedeId; }
+
+    public LocalTime getHoraEntrada() { return horaEntrada; }
+    public void setHoraEntrada(LocalTime horaEntrada) { this.horaEntrada = horaEntrada; }
+    public LocalTime getHoraSalida() { return horaSalida; }
+    public void setHoraSalida(LocalTime horaSalida) { this.horaSalida = horaSalida; }
 
     public Trabajador() {
     }

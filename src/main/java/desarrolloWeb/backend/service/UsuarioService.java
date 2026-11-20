@@ -7,6 +7,7 @@ import desarrolloWeb.backend.entity.Trabajador;
 import desarrolloWeb.backend.entity.Usuario;
 import desarrolloWeb.backend.exception.RecursoNoEncontradoException;
 import desarrolloWeb.backend.exception.ReglaNegocioException;
+import desarrolloWeb.backend.repository.SolicitudClaveRepository;
 import desarrolloWeb.backend.repository.TrabajadorRepository;
 import desarrolloWeb.backend.repository.UsuarioRepository;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -31,9 +32,11 @@ public class UsuarioService implements UserDetailsService {
     private final UsuarioRepository usuarioRepository;
     private final PasswordEncoder passwordEncoder;
     private final TrabajadorRepository trabajadorRepository;
+    private final SolicitudClaveRepository solicitudClaveRepository;
 
     public UsuarioService(UsuarioRepository usuarioRepository, PasswordEncoder passwordEncoder,
-                          TrabajadorRepository trabajadorRepository) {
+                          TrabajadorRepository trabajadorRepository, SolicitudClaveRepository solicitudClaveRepository) {
+        this.solicitudClaveRepository = solicitudClaveRepository;
         this.usuarioRepository = usuarioRepository;
         this.passwordEncoder = passwordEncoder;
         this.trabajadorRepository = trabajadorRepository;
@@ -101,6 +104,10 @@ public class UsuarioService implements UserDetailsService {
         Usuario usuario = usuarioRepository.findById(id)
                 .orElseThrow(() -> new RecursoNoEncontradoException("No existe el usuario con id " + id));
         asignarClave(usuario, claveNueva);
+        // Si había pedido "olvidé mi contraseña", queda atendido
+        java.time.LocalDateTime ahora = java.time.LocalDateTime.now(PortalService.ZONA);
+        String admin = desarrolloWeb.backend.util.UsuarioActual.nombre();
+        solicitudClaveRepository.findByUsuarioIdAndAtendidaEnIsNull(usuario.getId()).forEach(s -> s.atender(admin, ahora));
         return UsuarioResponse.de(usuario);
     }
 
@@ -184,8 +191,16 @@ public class UsuarioService implements UserDetailsService {
     /* Crea un usuario solo si todavía no existe (usuarios iniciales) */
     @Transactional
     public void crearSiNoExiste(String username, String password, Rol rol) {
+        crearSiNoExiste(username, password, rol, null);
+    }
+
+    /* Igual, pero ligado a una ficha de trabajador (cuentas de personal de demostración) */
+    @Transactional
+    public void crearSiNoExiste(String username, String password, Rol rol, Long trabajadorId) {
         if (!usuarioRepository.existsByUsername(username)) {
-            usuarioRepository.save(new Usuario(username, passwordEncoder.encode(password), rol));
+            Usuario usuario = new Usuario(username, passwordEncoder.encode(password), rol);
+            usuario.setTrabajadorId(trabajadorId);
+            usuarioRepository.save(usuario);
         }
     }
 }

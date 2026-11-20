@@ -11,6 +11,7 @@ import jakarta.validation.constraints.Size;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.time.LocalTime;
 
 /* Al actualizar, documentoIdentidad se ignora: el documento de un trabajador no cambia */
 public record TrabajadorRequest(
@@ -62,5 +63,19 @@ public record TrabajadorRequest(
         String banco,
 
         @Pattern(regexp = "^$|^[0-9-]{6,30}$", message = "El número de cuenta solo admite dígitos y guiones")
-        String numeroCuenta) {
+        String numeroCuenta,
+
+        // Turno propio (opcional): las dos horas o ninguna
+        LocalTime horaEntrada,
+        LocalTime horaSalida,
+        // Sede donde marca (opcional)
+        Long sedeId) {
+
+    /* Sin turno propio: usa el horario de la sede */
+    public TrabajadorRequest(String nombres, String documentoIdentidad, String cargo, String area, LocalDate fechaIngreso,
+                             BigDecimal sueldo, LocalDate fechaNacimiento, String telefono, String correo,
+                             String direccion, String sistemaPension, String afp, String banco, String numeroCuenta) {
+        this(nombres, documentoIdentidad, cargo, area, fechaIngreso, sueldo, fechaNacimiento, telefono, correo, direccion,
+                sistemaPension, afp, banco, numeroCuenta, null, null, null);
+    }
 }

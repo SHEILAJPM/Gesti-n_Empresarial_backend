@@ -56,6 +56,21 @@ public final class CalculadoraPlanilla {
         }
     }
 
+    /* Horas de la jornada para valorizar la tardanza: un minuto vale sueldo / 30 / 8 / 60 */
+    public static final int HORAS_JORNADA = 8;
+
+    /* Descuento por días no pagados (faltas injustificadas y permisos sin goce): sueldo / 30 por día */
+    public static BigDecimal descuentoDias(BigDecimal sueldo, int dias) {
+        return sueldo.multiply(BigDecimal.valueOf(dias))
+                .divide(BigDecimal.valueOf(DIAS_MES), 2, RoundingMode.HALF_UP);
+    }
+
+    /* Descuento por minutos de tardanza */
+    public static BigDecimal descuentoTardanza(BigDecimal sueldo, int minutos) {
+        return sueldo.multiply(BigDecimal.valueOf(minutos))
+                .divide(BigDecimal.valueOf((long) DIAS_MES * HORAS_JORNADA * 60), 2, RoundingMode.HALF_UP);
+    }
+
     /* Días trabajados en el periodo según ingreso y cese; 0 si no estuvo en planilla ese mes */
     public static int diasLaborados(LocalDate ingreso, LocalDate cese, YearMonth periodo) {
         LocalDate inicio = periodo.atDay(1);
@@ -89,7 +104,15 @@ public final class CalculadoraPlanilla {
 
     /* Remuneración, pensión y EsSalud del mes. La renta de 5ta se agrega aparte porque depende del resto del año. */
     public static Calculo calcular(BigDecimal sueldo, int diasLaborados, String sistema, String afp, Parametros p) {
-        BigDecimal bruto = proporcional(sueldo, diasLaborados);
+        return calcular(sueldo, diasLaborados, sistema, afp, p, BigDecimal.ZERO);
+    }
+
+    /* descuentoAsistencia: faltas, días sin goce y tardanzas; se resta de la remuneración antes de calcular
+       pensión, EsSalud y renta (lo no trabajado no es remuneración) */
+    public static Calculo calcular(BigDecimal sueldo, int diasLaborados, String sistema, String afp, Parametros p,
+                                   BigDecimal descuentoAsistencia) {
+        BigDecimal bruto = proporcional(sueldo, diasLaborados).subtract(descuentoAsistencia).max(BigDecimal.ZERO)
+                .setScale(2, RoundingMode.HALF_UP);
         BigDecimal tasa = tasaPension(sistema, afp);
 
         BigDecimal pension;

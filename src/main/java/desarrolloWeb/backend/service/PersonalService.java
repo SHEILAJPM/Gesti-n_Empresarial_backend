@@ -172,6 +172,15 @@ public class PersonalService {
         destino.setAfp("AFP".equals(sistema) ? vacioANulo(datos.afp()) : null);
         destino.setBanco(vacioANulo(datos.banco()));
         destino.setNumeroCuenta(vacioANulo(datos.numeroCuenta()));
+        if ((datos.horaEntrada() == null) != (datos.horaSalida() == null)) {
+            throw new IllegalArgumentException("Indica la hora de entrada y la de salida del turno, o deja las dos vacías");
+        }
+        if (datos.horaEntrada() != null && !datos.horaEntrada().isBefore(datos.horaSalida())) {
+            throw new IllegalArgumentException("La hora de entrada del turno debe ser antes que la de salida");
+        }
+        destino.setHoraEntrada(datos.horaEntrada());
+        destino.setHoraSalida(datos.horaSalida());
+        destino.setSedeId(datos.sedeId());
     }
 
     private static String vacioANulo(String texto) {
