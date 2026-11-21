@@ -444,7 +444,7 @@ public class InventarioService {
 
     private static ProductoStock stockDe(Producto p, LocalDateTime ultimoMovimiento, List<StockEnAlmacen> porAlmacen) {
         return new ProductoStock(p.getId(), p.getCodigo(), p.getDescripcion(), p.getUnidad(), p.isActivo(), p.getStock(),
-                p.getStockMinimo(), estado(p), ultimoMovimiento, porAlmacen);
+                p.getStockMinimo(), estado(p), ultimoMovimiento, porAlmacen, p.getCodigoBarras());
     }
 
     private static Movimiento toResponse(MovimientoStock m) {

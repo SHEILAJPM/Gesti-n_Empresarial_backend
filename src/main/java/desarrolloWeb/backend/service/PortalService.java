@@ -65,6 +65,14 @@ public class PortalService {
     private final TransactionOperations transacciones;
     private final Clock reloj;
 
+    /* Opcional (las pruebas unitarias lo omiten): sin él las marcaciones quedan verificadas */
+    private RostroService rostroService;
+
+    @Autowired(required = false)
+    public void setRostroService(RostroService rostroService) {
+        this.rostroService = rostroService;
+    }
+
     /* Tiempo mínimo entre dos marcaciones: evita que un doble toque registre entrada y salida a la vez */
     static final Duration ESPERA_ENTRE_MARCACIONES = Duration.ofMinutes(1);
 
@@ -165,6 +173,13 @@ public class PortalService {
         marcacion.setLongitud(decimal(ubicacion.longitud(), 7));
         marcacion.setPrecisionMetros(decimal(ubicacion.precision(), 2));
         marcacion.setDistanciaMetros(decimal(distancia, 2));
+        // Verificación facial: si no coincide o hay dudas, queda pendiente para RRHH (no cuenta hasta entonces)
+        if (rostroService != null) {
+            RostroService.Resultado r = rostroService.verificar(trabajador.getId(), ubicacion.descriptor());
+            marcacion.setVerificacion(r.verificacion());
+            marcacion.setDistanciaFacial(r.distancia());
+            marcacion.setVerificacionMotivo(r.motivo());
+        }
         return marcacionRepository.save(marcacion);
     }
 

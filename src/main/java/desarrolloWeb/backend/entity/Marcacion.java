@@ -46,6 +46,36 @@ public class Marcacion {
     @Column(name = "foto_id")
     private Long fotoId;
 
+    /* VERIFICADA: el rostro coincide (o la registró RRHH). PENDIENTE: RRHH debe revisarla; no cuenta hasta entonces.
+       RECHAZADA: no era el trabajador; no cuenta. */
+    @Column(nullable = false, length = 10)
+    private String verificacion = "VERIFICADA";
+
+    /* Distancia entre el rostro de la foto y el de referencia (menor = más parecido; < 0.5 se considera el mismo) */
+    @Column(name = "distancia_facial", precision = 6, scale = 4)
+    private BigDecimal distanciaFacial;
+
+    @Column(name = "verificacion_motivo", length = 150)
+    private String verificacionMotivo;
+
+    @Column(name = "revisada_por", length = 50)
+    private String revisadaPor;
+
+    @Column(name = "revisada_en")
+    private java.time.LocalDateTime revisadaEn;
+
+    public boolean cuenta() { return "VERIFICADA".equals(verificacion); }
+    public String getVerificacion() { return verificacion; }
+    public void setVerificacion(String verificacion) { this.verificacion = verificacion; }
+    public BigDecimal getDistanciaFacial() { return distanciaFacial; }
+    public void setDistanciaFacial(BigDecimal distanciaFacial) { this.distanciaFacial = distanciaFacial; }
+    public String getVerificacionMotivo() { return verificacionMotivo; }
+    public void setVerificacionMotivo(String verificacionMotivo) { this.verificacionMotivo = verificacionMotivo; }
+    public String getRevisadaPor() { return revisadaPor; }
+    public void setRevisadaPor(String revisadaPor) { this.revisadaPor = revisadaPor; }
+    public java.time.LocalDateTime getRevisadaEn() { return revisadaEn; }
+    public void setRevisadaEn(java.time.LocalDateTime revisadaEn) { this.revisadaEn = revisadaEn; }
+
     public Long getId() {
         return id;
     }

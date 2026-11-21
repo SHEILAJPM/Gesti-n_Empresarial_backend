@@ -80,6 +80,10 @@ public class SecurityConfig {
                 .requestMatchers("/h2-console", "/h2-console/**")
                     .permitAll()
 
+                // Swagger UI: documentación de la API. Ver la página es libre; para probar cada API hace falta el token.
+                .requestMatchers("/swagger-ui.html", "/swagger-ui/**", "/v3/api-docs", "/v3/api-docs/**")
+                    .permitAll()
+
                 // Inicio de sesión: recibe usuario y contraseña y devuelve el JWT
                 .requestMatchers(HttpMethod.POST, "/api/auth/login")
                     .permitAll()
@@ -98,6 +102,10 @@ public class SecurityConfig {
                 // Tareas: las asignan RRHH, los jefes de área y el administrador; el trabajador las ve en /api/mi/tareas
                 .requestMatchers("/api/tareas", "/api/tareas/**")
                     .hasAnyRole("ADMIN", "RRHH", "CONTABILIDAD", "ADMINISTRACION")
+
+                // Rostros de referencia para verificar la asistencia: los aprueba RRHH
+                .requestMatchers("/api/rostros", "/api/rostros/**")
+                    .hasAnyRole("ADMIN", "RRHH")
 
                 // Vacaciones, descansos médicos y permisos: RRHH los aprueba o registra
                 .requestMatchers("/api/ausencias", "/api/ausencias/**")
@@ -188,10 +196,16 @@ public class SecurityConfig {
 
                 .requestMatchers(HttpMethod.PATCH, "/api/ventas/*/anular")
                     .hasAnyRole("ADMIN", "CONTABILIDAD")
+                // Almacén no ve ventas ni clientes (precios, montos): trabaja con su lista de despacho
+                .requestMatchers(HttpMethod.GET, "/api/despachos", "/api/despachos/**")
+                    .hasAnyRole("ADMIN", "ADMINISTRACION", "ALMACEN", "VENDEDOR")
+                // Alistar pedidos con el escáner: Almacén (y Administración)
+                .requestMatchers("/api/despachos/**")
+                    .hasAnyRole("ADMIN", "ADMINISTRACION", "ALMACEN")
                 .requestMatchers(HttpMethod.GET,
                     "/api/ventas", "/api/ventas/**",
                     "/api/clientes", "/api/clientes/**"
-                ).hasAnyRole("ADMIN", "CONTABILIDAD", "ADMINISTRACION", "VENDEDOR", "ALMACEN")
+                ).hasAnyRole("ADMIN", "CONTABILIDAD", "ADMINISTRACION", "VENDEDOR")
                 // El vendedor emite boletas y facturas (y reintenta el envío a SUNAT) y registra clientes nuevos;
                 // editar o borrar clientes y anular ventas queda para Administración/Contabilidad
                 .requestMatchers(HttpMethod.POST, "/api/ventas", "/api/ventas/*/sunat/reenviar", "/api/clientes")

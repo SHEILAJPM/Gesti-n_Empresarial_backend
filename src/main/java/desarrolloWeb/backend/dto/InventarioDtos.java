@@ -45,7 +45,7 @@ public final class InventarioDtos {
 
     public record ProductoStock(Long id, String codigo, String descripcion, String unidad, boolean activo,
                                 BigDecimal stock, BigDecimal stockMinimo, EstadoStock estado,
-                                LocalDateTime ultimoMovimiento, List<StockEnAlmacen> porAlmacen) {
+                                LocalDateTime ultimoMovimiento, List<StockEnAlmacen> porAlmacen, String codigoBarras) {
     }
 
     public record Movimiento(Long id, LocalDateTime fecha, Tipo tipo, Motivo motivo, String motivoTexto,

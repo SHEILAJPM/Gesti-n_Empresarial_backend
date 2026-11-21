@@ -33,6 +33,10 @@ Frontend (Angular): [Gesti-n_Empresarial_Frontend](https://github.com/SHEILAJPM/
 | Tareas | RRHH, Contabilidad, Administración y el administrador asignan tareas (prioridad y fecha límite) a cualquier trabajador activo. El trabajador las ve en su portal, las empieza y las termina con un comentario |
 | Vacaciones y permisos | El trabajador pide vacaciones (30 días al año, con saldo), descanso médico o permisos con o sin goce; RRHH aprueba (o rechaza con motivo) y también registra ausencias ya aprobadas para justificar faltas. No se permiten cruces de fechas |
 | Planilla con asistencia | Al generarla se pueden descontar las faltas injustificadas y los permisos sin goce (sueldo / 30 por día) y las tardanzas (sueldo / 30 / 8 / 60 por minuto), según las marcaciones y el horario de cada trabajador (turno propio o el de la sede). Los días con ausencia aprobada con goce se pagan |
+| Vacaciones según ley | D. Leg. 713 y D. Leg. 1405: 30 días por año completo de servicio desde la fecha de ingreso, récord vacacional (210 días efectivos en jornada de 5 días, 260 en 6), plazo de un año para gozarlos (si no, indemnización), y máximo 15 días en partes de menos de 7. Rol vacacional por trabajador y alertas a RRHH: plazo por vencer o vencido y derecho ganado sin programar |
+| Descanso médico | Exige adjuntar el certificado médico o el CITT de EsSalud (PDF, JPG o PNG, hasta 5 MB; se revisa el contenido real del archivo). Marca cuando pasa de 20 días en el año (desde el día 21 subsidia EsSalud) |
+| Verificación facial | El trabajador registra su rostro con consentimiento expreso (dato biométrico, Ley 29733) y RRHH lo aprueba. Al marcar, el navegador calcula el descriptor facial (face-api.js) y el servidor lo compara con el de referencia: distancia < 0.5 → verificada; si no coincide, no se detecta el rostro o no hay referencia, queda pendiente y no cuenta para la asistencia ni la planilla hasta que RRHH la revise con las dos fotos |
+| Despachos | Almacén ya no ve ventas, clientes ni precios: tiene su lista de pedidos por despachar con productos y cantidades (`/api/despachos`) y arma la guía desde ahí |
 | Bitácora | Registra cada cambio hecho por la API (POST, PUT, PATCH, DELETE) y cada intento de inicio de sesión: usuario, fecha, ruta, resultado e IP. Solo la consulta el administrador |
 | Avisos | Campana con los pendientes de cada rol: documentos vencidos, solicitudes por aprobar, planillas en borrador, pagos y cuotas vencidas, stock bajo, ventas por despachar, tareas y boletas nuevas |
 | Reportes de ventas | Ventas por vendedor (cada comprobante guarda quién lo emitió) y por producto; ventas con mercadería sin guía para Almacén |
@@ -157,6 +161,9 @@ Todos devuelven JSON. Los errores tienen siempre la misma forma: `{ timestamp, s
 | Ausencias | `GET/POST /api/ausencias`, `PATCH /api/ausencias/{id}/resolver`, `PATCH /api/ausencias/{id}/anular`, `GET /api/ausencias/saldo/{trabajadorId}?anio=` |
 | Mi espacio | `GET /api/mi/tareas`, `PATCH /api/mi/tareas/{id}/estado`, `GET/POST /api/mi/ausencias`, `PATCH /api/mi/ausencias/{id}/retirar`, `GET /api/mi/vacaciones?anio=`, `GET /api/mi/asistencia/resumen?anio=&mes=` |
 | Avisos | `GET /api/notificaciones` |
+| Vacaciones y documentos | `GET /api/ausencias/vacaciones` (rol vacacional), `GET /api/ausencias/vacaciones/{trabajadorId}`, `GET /api/ausencias/{id}/documento`, `GET /api/mi/vacaciones`, `GET /api/mi/ausencias/{id}/documento` |
+| Verificación facial | `GET/POST /api/mi/rostro`, `GET /api/rostros`, `GET /api/rostros/{trabajadorId}/foto`, `PATCH /api/rostros/{trabajadorId}/resolver`, `GET /api/asistencia/por-verificar`, `PATCH /api/asistencia/marcaciones/{id}/verificar` |
+| Despachos | `GET /api/despachos`, `GET /api/despachos/{ventaId}` |
 | Bitácora | `GET /api/bitacora?desde=&hasta=&usuario=&limite=` |
 | Reportes de ventas | `GET /api/ventas/reportes/por-vendedor`, `GET /api/ventas/reportes/por-producto` (`?desde=&hasta=`), `GET /api/ventas/por-despachar` |
 | Contraseña olvidada | `POST /api/auth/olvide-clave` (público), `GET /api/usuarios/solicitudes-clave` |
@@ -191,6 +198,6 @@ src/main/java/desarrolloWeb/backend/
 ├── service/      Lógica del negocio
 └── util/         Cálculos de planilla e IGV, validación de documentos, XML UBL
 src/main/resources/db/
-├── migration/      Esquema (Flyway V1 a V14)
+├── migration/      Esquema (Flyway V1 a V16)
 └── datos-ejemplo/  Datos del perfil local
 ```

@@ -12,4 +12,12 @@ public interface ProductoRepository extends JpaRepository<Producto, Long> {
     boolean existsByCodigoIgnoreCaseAndIdNot(String codigo, Long id);
 
     List<Producto> findAllByOrderByDescripcionAsc();
+
+    java.util.Optional<Producto> findByCodigoBarras(String codigoBarras);
+
+    java.util.Optional<Producto> findFirstByCodigoIgnoreCase(String codigo);
+
+    boolean existsByCodigoBarrasAndIdNot(String codigoBarras, Long id);
+
+    boolean existsByCodigoBarras(String codigoBarras);
 }

@@ -159,6 +159,8 @@ public class AsistenciaService {
         LocalTime entrada = t.getHoraEntrada() != null ? t.getHoraEntrada()
                 : t.getSedeId() != null ? sedeService.porId(t.getSedeId()).map(Sede::getHoraEntrada).orElse(entradaSede)
                 : entradaSede;
+        // Las marcaciones pendientes de verificación o rechazadas no cuentan
+        marcaciones = marcaciones.stream().filter(Marcacion::cuenta).toList();
         return CalculadoraAsistencia.calcular(marcaciones, periodo, t.getFechaIngreso(), t.getFechaCese(),
                 LocalDate.now(reloj), entrada, tolerancia, AusenciaService.diasJustificados(ausencias, periodo));
     }

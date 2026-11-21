@@ -3,7 +3,6 @@ package desarrolloWeb.backend.service;
 import desarrolloWeb.backend.dto.AusenciaDtos.AusenciaRequest;
 import desarrolloWeb.backend.dto.AusenciaDtos.AusenciaResponse;
 import desarrolloWeb.backend.dto.AusenciaDtos.ResolverRequest;
-import desarrolloWeb.backend.dto.AusenciaDtos.SaldoVacaciones;
 import desarrolloWeb.backend.entity.Ausencia;
 import desarrolloWeb.backend.entity.Trabajador;
 import desarrolloWeb.backend.exception.RecursoNoEncontradoException;
@@ -41,10 +40,15 @@ public class AusenciaService {
     private final AusenciaRepository ausenciaRepository;
     private final TrabajadorRepository trabajadorRepository;
     private final FichaService fichaService;
+    private final VacacionesService vacacionesService;
+    private final desarrolloWeb.backend.repository.DocumentoAusenciaRepository documentoRepository;
     private final Clock reloj = Clock.system(PortalService.ZONA);
 
     public AusenciaService(AusenciaRepository ausenciaRepository, TrabajadorRepository trabajadorRepository,
-                           FichaService fichaService) {
+                           FichaService fichaService, VacacionesService vacacionesService,
+                           desarrolloWeb.backend.repository.DocumentoAusenciaRepository documentoRepository) {
+        this.vacacionesService = vacacionesService;
+        this.documentoRepository = documentoRepository;
         this.ausenciaRepository = ausenciaRepository;
         this.trabajadorRepository = trabajadorRepository;
         this.fichaService = fichaService;
@@ -63,11 +67,11 @@ public class AusenciaService {
         }
         Trabajador t = trabajadorRepository.findById(datos.trabajadorId())
                 .orElseThrow(() -> new RecursoNoEncontradoException("No existe el trabajador " + datos.trabajadorId()));
-        Ausencia a = nueva(t, datos, usuario);
+        Ausencia a = nueva(t, datos, usuario, true);
         a.setEstado(Ausencia.Estado.APROBADA);
         a.setResueltaPor(usuario);
         a.setResueltaEn(a.getSolicitadaEn());
-        return mapear(List.of(ausenciaRepository.save(a))).getFirst();
+        return mapear(List.of(guardar(a, datos))).getFirst();
     }
 
     @Transactional
@@ -113,7 +117,7 @@ public class AusenciaService {
         if (datos.desde().isBefore(LocalDate.now(reloj).minusDays(30))) {
             throw new IllegalArgumentException("Solo puedes pedir días desde hace un mes; para fechas anteriores habla con RRHH");
         }
-        return mapear(List.of(ausenciaRepository.save(nueva(yo, datos, username)))).getFirst();
+        return mapear(List.of(guardar(nueva(yo, datos, username, false), datos))).getFirst();
     }
 
     /* El trabajador retira su solicitud mientras sigue pendiente */
@@ -133,26 +137,34 @@ public class AusenciaService {
         return mapear(List.of(a)).getFirst();
     }
 
+    /* Vacaciones según ley: periodos, días ganados y alertas */
     @Transactional(readOnly = true)
-    public SaldoVacaciones miSaldo(String username, int anio) {
-        return saldo(fichaService.de(username).getId(), anio);
+    public VacacionesService.Resumen misVacaciones(String username) {
+        return vacacionesService.resumen(fichaService.de(username));
     }
 
     @Transactional(readOnly = true)
-    public SaldoVacaciones saldo(Long trabajadorId, int anio) {
-        LocalDate inicio = LocalDate.of(anio, 1, 1);
-        LocalDate fin = LocalDate.of(anio, 12, 31);
-        int usados = 0;
-        int pendientes = 0;
-        for (Ausencia a : ausenciaRepository.buscarCruces(trabajadorId, VIGENTES, inicio, fin)) {
-            if (a.getTipo() != Ausencia.Tipo.VACACIONES) continue;
-            LocalDate d = a.getDesde().isBefore(inicio) ? inicio : a.getDesde();
-            LocalDate h = a.getHasta().isAfter(fin) ? fin : a.getHasta();
-            int dias = (int) (h.toEpochDay() - d.toEpochDay()) + 1;
-            if (a.getEstado() == Ausencia.Estado.APROBADA) usados += dias; else pendientes += dias;
+    public VacacionesService.Resumen vacacionesDe(Long trabajadorId) {
+        return vacacionesService.resumen(trabajadorRepository.findById(trabajadorId)
+                .orElseThrow(() -> new RecursoNoEncontradoException("No existe el trabajador " + trabajadorId)));
+    }
+
+    @Transactional(readOnly = true)
+    public List<VacacionesService.Resumen> rolVacacional() {
+        return vacacionesService.rolVacacional();
+    }
+
+    /* Certificado del descanso médico (RRHH ve todos; el trabajador, solo los suyos) */
+    @Transactional(readOnly = true)
+    public desarrolloWeb.backend.entity.DocumentoAusencia documento(Long ausenciaId, String usernameSiEsPropio) {
+        if (usernameSiEsPropio != null) {
+            Ausencia a = obtener(ausenciaId);
+            if (!a.getTrabajadorId().equals(fichaService.de(usernameSiEsPropio).getId())) {
+                throw new RecursoNoEncontradoException("No tienes una solicitud con id " + ausenciaId);
+            }
         }
-        return new SaldoVacaciones(anio, DIAS_VACACIONES_ANUALES, usados, pendientes,
-                Math.max(0, DIAS_VACACIONES_ANUALES - usados - pendientes));
+        return documentoRepository.findById(ausenciaId)
+                .orElseThrow(() -> new RecursoNoEncontradoException("La ausencia no tiene documento adjunto"));
     }
 
     // ---- Para asistencia y planilla ----
@@ -192,7 +204,7 @@ public class AusenciaService {
 
     // ---- Internos ----
 
-    private Ausencia nueva(Trabajador t, AusenciaRequest datos, String usuario) {
+    private Ausencia nueva(Trabajador t, AusenciaRequest datos, String usuario, boolean porRrhh) {
         if (!t.estaActivo()) {
             throw new ReglaNegocioException(t.getNombres() + " está cesado");
         }
@@ -214,11 +226,10 @@ public class AusenciaService {
                     + (c.getEstado() == Ausencia.Estado.PENDIENTE ? " (pendiente)" : ""));
         }
         if (datos.tipo() == Ausencia.Tipo.VACACIONES) {
-            SaldoVacaciones s = saldo(t.getId(), datos.desde().getYear());
-            if (dias > s.disponibles()) {
-                throw new ReglaNegocioException("Pide " + dias + " días de vacaciones y quedan " + s.disponibles()
-                        + " disponibles en " + s.anio());
-            }
+            vacacionesService.validarSolicitud(t, datos.desde(), datos.hasta(), porRrhh);
+        }
+        if (datos.tipo() == Ausencia.Tipo.DESCANSO_MEDICO && (datos.documento() == null || datos.documento().isBlank())) {
+            throw new IllegalArgumentException("Adjunta el certificado médico o el CITT de EsSalud (PDF o foto)");
         }
         Ausencia a = new Ausencia();
         a.setTrabajadorId(t.getId());
@@ -231,6 +242,44 @@ public class AusenciaService {
         return a;
     }
 
+    /* Guarda la ausencia y, si trae, su documento sustentatorio */
+    private Ausencia guardar(Ausencia a, AusenciaRequest datos) {
+        Archivo archivo = datos.documento() == null || datos.documento().isBlank() ? null : archivo(datos);
+        Ausencia guardada = ausenciaRepository.save(a);
+        if (archivo != null) {
+            documentoRepository.save(new desarrolloWeb.backend.entity.DocumentoAusencia(guardada.getId(), archivo.nombre(),
+                    archivo.tipo(), archivo.bytes(), LocalDateTime.now(reloj)));
+        }
+        return guardada;
+    }
+
+    private record Archivo(String nombre, String tipo, byte[] bytes) {
+    }
+
+    static final int MAX_DOCUMENTO = 5 * 1024 * 1024;
+
+    /* Acepta "data:<tipo>;base64,..." o Base64 puro; solo PDF, JPG o PNG de hasta 5 MB (se revisa el contenido real) */
+    private static Archivo archivo(AusenciaRequest datos) {
+        String base64 = datos.documento().trim();
+        int coma = base64.indexOf(',');
+        if (base64.startsWith("data:") && coma > 0) base64 = base64.substring(coma + 1);
+        byte[] bytes;
+        try {
+            bytes = java.util.Base64.getDecoder().decode(base64.replaceAll("\\s", ""));
+        } catch (IllegalArgumentException e) {
+            throw new IllegalArgumentException("El documento está dañado: vuelve a adjuntarlo");
+        }
+        if (bytes.length == 0) throw new IllegalArgumentException("El documento está vacío");
+        if (bytes.length > MAX_DOCUMENTO) throw new IllegalArgumentException("El documento pesa más de 5 MB");
+        String tipo;
+        if (bytes.length > 4 && bytes[0] == '%' && bytes[1] == 'P' && bytes[2] == 'D' && bytes[3] == 'F') tipo = "application/pdf";
+        else if (bytes.length > 3 && (bytes[0] & 0xFF) == 0xFF && (bytes[1] & 0xFF) == 0xD8) tipo = "image/jpeg";
+        else if (bytes.length > 4 && (bytes[0] & 0xFF) == 0x89 && bytes[1] == 'P' && bytes[2] == 'N' && bytes[3] == 'G') tipo = "image/png";
+        else throw new IllegalArgumentException("El documento debe ser PDF, JPG o PNG");
+        String nombre = datos.documentoNombre() == null || datos.documentoNombre().isBlank() ? "documento" : datos.documentoNombre().trim();
+        return new Archivo(nombre.length() > 150 ? nombre.substring(0, 150) : nombre, tipo, bytes);
+    }
+
     private Ausencia obtener(Long id) {
         return ausenciaRepository.findById(id)
                 .orElseThrow(() -> new RecursoNoEncontradoException("No existe la ausencia " + id));
@@ -240,13 +289,36 @@ public class AusenciaService {
         Map<Long, Trabajador> fichas = trabajadorRepository.findAllById(
                         lista.stream().map(Ausencia::getTrabajadorId).distinct().toList())
                 .stream().collect(Collectors.toMap(Trabajador::getId, Function.identity()));
+        Map<Long, String> documentos = new java.util.HashMap<>();
+        if (!lista.isEmpty()) {
+            for (Object[] f : documentoRepository.nombres(lista.stream().map(Ausencia::getId).toList())) {
+                documentos.put((Long) f[0], (String) f[1]);
+            }
+        }
+        // Descanso médico: desde el día 21 del año lo paga EsSalud (subsidio por incapacidad temporal)
+        Map<String, Integer> medicoPorAnio = new java.util.HashMap<>();
         return lista.stream().map(a -> {
             Trabajador t = fichas.get(a.getTrabajadorId());
+            boolean subsidio = a.getTipo() == Ausencia.Tipo.DESCANSO_MEDICO
+                    && diasMedicoDelAnio(a.getTrabajadorId(), a.getDesde().getYear(), a.getHasta(), medicoPorAnio) > 20;
             return new AusenciaResponse(a.getId(), a.getTrabajadorId(), t == null ? null : t.getNombres(),
                     t == null ? null : t.getArea(), a.getTipo(), a.getTipo().texto(), a.getTipo().conGoce(),
                     a.getDesde(), a.getHasta(), a.dias(), a.getMotivo(), a.getEstado(), a.getSolicitadaPor(),
-                    a.getSolicitadaEn(), a.getResueltaPor(), a.getResueltaEn(), a.getComentario());
+                    a.getSolicitadaEn(), a.getResueltaPor(), a.getResueltaEn(), a.getComentario(),
+                    documentos.get(a.getId()), subsidio);
         }).toList();
+    }
+
+    /* Días de descanso médico aprobados o pendientes del trabajador en el año, hasta la fecha indicada */
+    private int diasMedicoDelAnio(Long trabajadorId, int anio, LocalDate hasta, Map<String, Integer> cache) {
+        return cache.computeIfAbsent(trabajadorId + "-" + anio + "-" + hasta, k -> ausenciaRepository
+                .buscarCruces(trabajadorId, VIGENTES, LocalDate.of(anio, 1, 1), hasta).stream()
+                .filter(x -> x.getTipo() == Ausencia.Tipo.DESCANSO_MEDICO)
+                .mapToInt(x -> {
+                    LocalDate d = x.getDesde().getYear() < anio ? LocalDate.of(anio, 1, 1) : x.getDesde();
+                    LocalDate h = x.getHasta().isAfter(hasta) ? hasta : x.getHasta();
+                    return (int) (h.toEpochDay() - d.toEpochDay()) + 1;
+                }).sum());
     }
 
     private static String limpio(String texto) {

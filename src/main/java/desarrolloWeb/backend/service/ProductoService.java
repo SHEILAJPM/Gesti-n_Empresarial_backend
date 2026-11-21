@@ -31,6 +31,7 @@ public class ProductoService {
 
     @Transactional
     public ProductoResponse crear(ProductoRequest datos) {
+        validarCodigoBarras(datos, null);
         String codigo = datos.codigo().trim().toUpperCase();
         if (productoRepository.existsByCodigoIgnoreCase(codigo)) {
             throw new ReglaNegocioException("Ya existe un producto con el código " + codigo);
@@ -42,6 +43,7 @@ public class ProductoService {
 
     @Transactional
     public ProductoResponse actualizar(Long id, ProductoRequest datos) {
+        validarCodigoBarras(datos, id);
         Producto p = obtener(id);
         String codigo = datos.codigo().trim().toUpperCase();
         if (productoRepository.existsByCodigoIgnoreCaseAndIdNot(codigo, id)) {
@@ -69,11 +71,21 @@ public class ProductoService {
                 .orElseThrow(() -> new RecursoNoEncontradoException("No existe el producto " + id));
     }
 
+    /* El código de barras no puede repetirse entre productos (el escáner de Almacén lo usa para identificarlos) */
+    private void validarCodigoBarras(ProductoRequest datos, Long id) {
+        String cb = datos.codigoBarras() == null ? "" : datos.codigoBarras().trim();
+        if (!cb.isEmpty() && (id == null ? productoRepository.existsByCodigoBarras(cb)
+                : productoRepository.existsByCodigoBarrasAndIdNot(cb, id))) {
+            throw new desarrolloWeb.backend.exception.ReglaNegocioException("Otro producto ya tiene el código de barras " + cb);
+        }
+    }
+
     private static void copiar(ProductoRequest datos, Producto p, String codigo) {
         p.setCodigo(codigo);
         p.setDescripcion(datos.descripcion().trim());
         p.setUnidad(UnidadMedida.validar(datos.unidad()));
         p.setValorUnitario(datos.valorUnitario().setScale(2, RoundingMode.HALF_UP));
+        p.setCodigoBarras(datos.codigoBarras() == null || datos.codigoBarras().isBlank() ? null : datos.codigoBarras().trim());
         // Sin dato se conserva el mínimo actual; los servicios no lo usan
         if (!p.manejaStock()) {
             p.setStockMinimo(BigDecimal.ZERO);

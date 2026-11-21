@@ -181,6 +181,12 @@ public class PersonalService {
         destino.setHoraEntrada(datos.horaEntrada());
         destino.setHoraSalida(datos.horaSalida());
         destino.setSedeId(datos.sedeId());
+        if (datos.diasPorSemana() != null) {
+            if (datos.diasPorSemana() != 5 && datos.diasPorSemana() != 6) {
+                throw new IllegalArgumentException("La jornada debe ser de 5 o 6 días por semana");
+            }
+            destino.setDiasPorSemana(datos.diasPorSemana());
+        }
     }
 
     private static String vacioANulo(String texto) {

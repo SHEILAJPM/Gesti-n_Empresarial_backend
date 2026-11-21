@@ -51,6 +51,12 @@ public class NotificacionService {
     @org.springframework.beans.factory.annotation.Autowired
     private desarrolloWeb.backend.repository.OrdenCompraRepository ordenCompraRepository;
     @org.springframework.beans.factory.annotation.Autowired
+    private VacacionesService vacacionesService;
+    @org.springframework.beans.factory.annotation.Autowired
+    private RostroService rostroService;
+    @org.springframework.beans.factory.annotation.Autowired
+    private desarrolloWeb.backend.repository.RostroTrabajadorRepository rostroRepository;
+    @org.springframework.beans.factory.annotation.Autowired
     private desarrolloWeb.backend.repository.MovimientoBancarioRepository movimientoBancarioRepository;
 
     public NotificacionService(UsuarioRepository usuarioRepository, FichaService fichaService,
@@ -105,6 +111,19 @@ public class NotificacionService {
             agregar(avisos, "ausencias", "alerta", "Solicitudes de ausencia",
                     "vacaciones o permisos por aprobar", "/ausencias",
                     (int) ausenciaRepository.countByEstado(Ausencia.Estado.PENDIENTE));
+            // Vacaciones según ley: plazos vencidos o por vencer y derechos ganados sin programar
+            List<VacacionesService.Resumen> rolVacacional = vacacionesService.rolVacacional();
+            agregar(avisos, "vac-vencidas", "peligro", "Vacaciones vencidas o por vencer",
+                    "trabajadores: si no las gozan a tiempo se paga indemnización", "/ausencias",
+                    (int) rolVacacional.stream().filter(r -> "peligro".equals(r.nivel())).count());
+            agregar(avisos, "vac-sin-programar", "alerta", "Necesitan descanso",
+                    "trabajadores ganaron sus vacaciones y no tienen nada programado", "/ausencias",
+                    (int) rolVacacional.stream().filter(r -> "alerta".equals(r.nivel())).count());
+            agregar(avisos, "rostros", "alerta", "Rostros por aprobar", "fotos de referencia para verificar la asistencia",
+                    "/asistencia", (int) rostroService.rostrosPendientes());
+            agregar(avisos, "por-verificar", "alerta", "Marcaciones por verificar",
+                    "el rostro no coincidió o no se detectó: no cuentan hasta revisarlas", "/asistencia",
+                    (int) rostroService.marcacionesPendientes());
             long intentosHoy = intentoRepository.findTop200ByOrderByFechaHoraDesc().stream()
                     .filter(i -> i.getFechaHora().toLocalDate().equals(hoy)).count();
             agregar(avisos, "intentos", "info", "Marcaciones rechazadas hoy",
@@ -144,8 +163,8 @@ public class NotificacionService {
                     "/inventario", (int) stock.stream().filter(p -> p.activo() && p.estado() == EstadoStock.SIN_STOCK).count());
             agregar(avisos, "stock-bajo", "alerta", "Productos con stock bajo", "en el mínimo o por debajo",
                     "/inventario", (int) stock.stream().filter(p -> p.activo() && p.estado() == EstadoStock.BAJO).count());
-            agregar(avisos, "despachos", "alerta", "Ventas por despachar", "sin guía de remisión",
-                    "/guias", reporteVentasService.porDespachar().size());
+            agregar(avisos, "despachos", "alerta", "Pedidos por alistar y despachar", "sin guía de remisión",
+                    "/despachos", reporteVentasService.porDespachar().size());
         }
 
         // Tareas que asignó y ya terminaron (última semana)
@@ -161,6 +180,17 @@ public class NotificacionService {
             agregar(avisos, "mis-tareas", "alerta", "Tareas pendientes", "asignadas a ti", "/mis-tareas",
                     (int) tareaRepository.countByTrabajadorIdAndEstadoIn(yo.getId(),
                             Set.of(Tarea.Estado.PENDIENTE, Tarea.Estado.EN_PROCESO)));
+            VacacionesService.Resumen vac = vacacionesService.resumen(yo);
+            if (vac.alerta() != null && !"ok".equals(vac.nivel())) {
+                avisos.add(new desarrolloWeb.backend.dto.Notificacion("mis-vacaciones", "peligro".equals(vac.nivel()) ? "alerta" : "info",
+                        "Tus vacaciones", vac.disponibles() + " días disponibles · " + vac.alerta(), "/mis-ausencias",
+                        Math.max(1, vac.disponibles())));
+            }
+            var rostro = rostroRepository.findById(yo.getId());
+            if (rostro.isEmpty() || rostro.get().getEstado() == desarrolloWeb.backend.entity.RostroTrabajador.Estado.RECHAZADO) {
+                agregar(avisos, "mi-rostro", "alerta", rostro.isEmpty() ? "Registra tu rostro" : "Tu foto fue rechazada",
+                        "para que tus marcaciones se verifiquen solas", "/mi-asistencia", 1);
+            }
             agregar(avisos, "mis-ausencias", "info", "Solicitudes respondidas", "por RRHH en los últimos 7 días",
                     "/mis-ausencias", (int) ausenciaRepository.findByTrabajadorIdAndResueltaEnAfter(
                             yo.getId(), ahora.minusDays(DIAS_NOVEDAD)).stream()

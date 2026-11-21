@@ -42,6 +42,13 @@ public class Producto {
     private BigDecimal stockMinimo = BigDecimal.ZERO;
 
     /* Los servicios no se almacenan */
+    /* Código de barras de fábrica (EAN/UPC); null = la etiqueta usa el código interno */
+    @Column(name = "codigo_barras", length = 30, unique = true)
+    private String codigoBarras;
+
+    public String getCodigoBarras() { return codigoBarras; }
+    public void setCodigoBarras(String codigoBarras) { this.codigoBarras = codigoBarras; }
+
     public boolean manejaStock() {
         return !"ZZ".equals(unidad) && !"HUR".equals(unidad);
     }

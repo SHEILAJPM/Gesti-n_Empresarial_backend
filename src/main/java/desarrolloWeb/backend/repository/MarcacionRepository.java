@@ -24,4 +24,8 @@ public interface MarcacionRepository
     @Query("SELECT m FROM Marcacion m WHERE m.trabajadorId = :trabajadorId ORDER BY m.fechaHora DESC")
     List<Marcacion> buscarPorTrabajadorJPQL(
             @Param("trabajadorId") Long trabajadorId);
+
+    List<Marcacion> findByVerificacionOrderByFechaHoraAsc(String verificacion);
+
+    long countByVerificacion(String verificacion);
 }

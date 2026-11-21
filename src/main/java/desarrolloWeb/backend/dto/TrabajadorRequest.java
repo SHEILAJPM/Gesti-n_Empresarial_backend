@@ -69,13 +69,15 @@ public record TrabajadorRequest(
         LocalTime horaEntrada,
         LocalTime horaSalida,
         // Sede donde marca (opcional)
-        Long sedeId) {
+        Long sedeId,
+        // Jornada semanal: 5 o 6 días (récord vacacional de 210 o 260 días); null = 5
+        Integer diasPorSemana) {
 
     /* Sin turno propio: usa el horario de la sede */
     public TrabajadorRequest(String nombres, String documentoIdentidad, String cargo, String area, LocalDate fechaIngreso,
                              BigDecimal sueldo, LocalDate fechaNacimiento, String telefono, String correo,
                              String direccion, String sistemaPension, String afp, String banco, String numeroCuenta) {
         this(nombres, documentoIdentidad, cargo, area, fechaIngreso, sueldo, fechaNacimiento, telefono, correo, direccion,
-                sistemaPension, afp, banco, numeroCuenta, null, null, null);
+                sistemaPension, afp, banco, numeroCuenta, null, null, null, null);
     }
 }

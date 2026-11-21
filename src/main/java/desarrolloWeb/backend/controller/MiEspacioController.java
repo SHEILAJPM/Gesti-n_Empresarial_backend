@@ -2,7 +2,6 @@ package desarrolloWeb.backend.controller;
 
 import desarrolloWeb.backend.dto.AusenciaDtos.AusenciaRequest;
 import desarrolloWeb.backend.dto.AusenciaDtos.AusenciaResponse;
-import desarrolloWeb.backend.dto.AusenciaDtos.SaldoVacaciones;
 import desarrolloWeb.backend.dto.ResumenAsistenciaResponse;
 import desarrolloWeb.backend.dto.TareaDtos.EstadoRequest;
 import desarrolloWeb.backend.dto.TareaDtos.TareaResponse;
@@ -69,9 +68,15 @@ public class MiEspacioController {
         return ResponseEntity.ok(ausenciaService.retirarMia(autenticacion.getName(), id));
     }
 
+    /* Mis vacaciones según ley: periodos, días ganados, plazos */
     @GetMapping("/vacaciones")
-    public ResponseEntity<SaldoVacaciones> miSaldo(@RequestParam int anio, Authentication autenticacion) {
-        return ResponseEntity.ok(ausenciaService.miSaldo(autenticacion.getName(), anio));
+    public ResponseEntity<desarrolloWeb.backend.service.VacacionesService.Resumen> misVacaciones(Authentication autenticacion) {
+        return ResponseEntity.ok(ausenciaService.misVacaciones(autenticacion.getName()));
+    }
+
+    @GetMapping("/ausencias/{id}/documento")
+    public ResponseEntity<byte[]> miDocumento(@PathVariable Long id, Authentication autenticacion) {
+        return Documentos.descarga(ausenciaService.documento(id, autenticacion.getName()));
     }
 
     @GetMapping("/asistencia/resumen")

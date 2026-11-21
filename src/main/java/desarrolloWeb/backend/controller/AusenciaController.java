@@ -3,7 +3,6 @@ package desarrolloWeb.backend.controller;
 import desarrolloWeb.backend.dto.AusenciaDtos.AusenciaRequest;
 import desarrolloWeb.backend.dto.AusenciaDtos.AusenciaResponse;
 import desarrolloWeb.backend.dto.AusenciaDtos.ResolverRequest;
-import desarrolloWeb.backend.dto.AusenciaDtos.SaldoVacaciones;
 import desarrolloWeb.backend.service.AusenciaService;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
@@ -53,8 +52,20 @@ public class AusenciaController {
         return ResponseEntity.ok(ausenciaService.anular(id, autenticacion.getName()));
     }
 
-    @GetMapping("/saldo/{trabajadorId}")
-    public ResponseEntity<SaldoVacaciones> saldo(@PathVariable Long trabajadorId, @RequestParam int anio) {
-        return ResponseEntity.ok(ausenciaService.saldo(trabajadorId, anio));
+    /* Rol vacacional: periodos, días ganados y alertas de cada trabajador (D. Leg. 713) */
+    @GetMapping("/vacaciones")
+    public ResponseEntity<List<desarrolloWeb.backend.service.VacacionesService.Resumen>> rolVacacional() {
+        return ResponseEntity.ok(ausenciaService.rolVacacional());
+    }
+
+    @GetMapping("/vacaciones/{trabajadorId}")
+    public ResponseEntity<desarrolloWeb.backend.service.VacacionesService.Resumen> vacaciones(@PathVariable Long trabajadorId) {
+        return ResponseEntity.ok(ausenciaService.vacacionesDe(trabajadorId));
+    }
+
+    /* Certificado médico o CITT adjunto */
+    @GetMapping("/{id}/documento")
+    public ResponseEntity<byte[]> documento(@PathVariable Long id) {
+        return Documentos.descarga(ausenciaService.documento(id, null));
     }
 }

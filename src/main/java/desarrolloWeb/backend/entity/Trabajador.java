@@ -82,6 +82,13 @@ public class Trabajador {
     @Column(name = "sede_id")
     private Long sedeId;
 
+    /* Jornada semanal (5 o 6 días): define el récord vacacional (210 o 260 días efectivos) */
+    @Column(name = "dias_por_semana", nullable = false)
+    private Integer diasPorSemana = 5;
+
+    public Integer getDiasPorSemana() { return diasPorSemana; }
+    public void setDiasPorSemana(Integer diasPorSemana) { this.diasPorSemana = diasPorSemana; }
+
     public Long getSedeId() { return sedeId; }
     public void setSedeId(Long sedeId) { this.sedeId = sedeId; }
 

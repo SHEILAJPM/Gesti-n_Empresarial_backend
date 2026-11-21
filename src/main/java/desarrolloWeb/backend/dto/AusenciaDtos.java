@@ -18,7 +18,14 @@ public final class AusenciaDtos {
             @NotNull(message = "Elige el tipo") Ausencia.Tipo tipo,
             @NotNull(message = "Indica desde qué día") LocalDate desde,
             @NotNull(message = "Indica hasta qué día") LocalDate hasta,
-            @Size(max = 300, message = "El motivo admite hasta 300 caracteres") String motivo) {
+            @Size(max = 300, message = "El motivo admite hasta 300 caracteres") String motivo,
+            // Certificado médico o CITT (PDF, JPG o PNG en Base64): obligatorio en el descanso médico
+            @Size(max = 7_000_000, message = "El documento pesa más de 5 MB") String documento,
+            @Size(max = 150, message = "Nombre de archivo demasiado largo") String documentoNombre) {
+
+        public AusenciaRequest(Long trabajadorId, Ausencia.Tipo tipo, LocalDate desde, LocalDate hasta, String motivo) {
+            this(trabajadorId, tipo, desde, hasta, motivo, null, null);
+        }
     }
 
     public record ResolverRequest(
@@ -30,7 +37,7 @@ public final class AusenciaDtos {
                                    String tipoTexto, boolean conGoce, LocalDate desde, LocalDate hasta, int dias,
                                    String motivo, Ausencia.Estado estado, String solicitadaPor,
                                    LocalDateTime solicitadaEn, String resueltaPor, LocalDateTime resueltaEn,
-                                   String comentario) {
+                                   String comentario, String documentoNombre, boolean subsidioEssalud) {
     }
 
     /* Vacaciones del año: 30 días por año de servicio (DL 713) */

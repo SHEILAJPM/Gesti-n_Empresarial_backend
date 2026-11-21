@@ -27,12 +27,13 @@ public record TrabajadorResponse(
         String motivoCese,
         LocalTime horaEntrada,
         LocalTime horaSalida,
-        Long sedeId) {
+        Long sedeId,
+        Integer diasPorSemana) {
 
     public static TrabajadorResponse de(Trabajador t) {
         return new TrabajadorResponse(t.getId(), t.getNombres(), t.getDocumentoIdentidad(), t.getCargo(), t.getArea(),
                 t.getEstado(), t.getFechaNacimiento(), t.getTelefono(), t.getCorreo(), t.getDireccion(),
                 t.getFechaIngreso(), t.getSueldo(), t.getSistemaPension(), t.getAfp(), t.getBanco(),
-                t.getNumeroCuenta(), t.getFechaCese(), t.getMotivoCese(), t.getHoraEntrada(), t.getHoraSalida(), t.getSedeId());
+                t.getNumeroCuenta(), t.getFechaCese(), t.getMotivoCese(), t.getHoraEntrada(), t.getHoraSalida(), t.getSedeId(), t.getDiasPorSemana());
     }
 }
