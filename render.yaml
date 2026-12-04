@@ -1,0 +1,18 @@
+# Render Blueprint: crea el servicio del backend. Los secretos (sync: false) se escriben en el panel de Render.
+services:
+  - type: web
+    name: gestion-empresarial-backend
+    runtime: docker
+    plan: free
+    healthCheckPath: /v3/api-docs
+    envVars:
+      - key: DATABASE_URL
+        sync: false
+      - key: JWT_SECRET
+        generateValue: true
+      - key: CORS_ORIGENES
+        sync: false
+      - key: DECOLECTA_TOKEN
+        sync: false
+      - key: ADMIN_PASSWORD
+        sync: false

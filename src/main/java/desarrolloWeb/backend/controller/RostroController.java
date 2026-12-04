@@ -25,9 +25,11 @@ import java.util.List;
 public class RostroController {
 
     private final RostroService rostroService;
+    private final desarrolloWeb.backend.service.AsistenciaService asistenciaService;
 
-    public RostroController(RostroService rostroService) {
+    public RostroController(RostroService rostroService, desarrolloWeb.backend.service.AsistenciaService asistenciaService) {
         this.rostroService = rostroService;
+        this.asistenciaService = asistenciaService;
     }
 
     @PostMapping("/api/mi/rostro")
@@ -57,6 +59,12 @@ public class RostroController {
                                                Authentication autenticacion) {
         rostroService.resolverRostro(trabajadorId, datos.aprobar(), datos.motivo(), autenticacion.getName());
         return ResponseEntity.noContent().build();
+    }
+
+    /* Posible abandono de trabajo (D.S. 003-97-TR art. 25 h) */
+    @GetMapping("/api/asistencia/abandono")
+    public ResponseEntity<List<desarrolloWeb.backend.service.AsistenciaService.AlertaAbandono>> abandono() {
+        return ResponseEntity.ok(asistenciaService.posiblesAbandonos());
     }
 
     @GetMapping("/api/asistencia/por-verificar")

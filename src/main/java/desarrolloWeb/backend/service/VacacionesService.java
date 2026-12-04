@@ -186,7 +186,7 @@ public class VacacionesService {
 
         Set<LocalDate> justificados = new HashSet<>();
         ausencias.stream().filter(a -> a.getEstado() == Ausencia.Estado.APROBADA)
-                .filter(a -> a.getTipo().conGoce())
+                .filter(a -> a.getTipo().conGoce() && a.getTipo().ausente())
                 .forEach(a -> { for (LocalDate d = a.getDesde(); !d.isAfter(a.getHasta()); d = d.plusDays(1)) justificados.add(d); });
         LocalDate primeraMarcacion = marcacionRepository.findByTrabajadorId(t.getId()).stream()
                 .map(m -> m.getFechaHora().toLocalDate()).min(LocalDate::compareTo).orElse(null);

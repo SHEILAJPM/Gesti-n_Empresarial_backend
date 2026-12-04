@@ -1,0 +1,6 @@
+.env
+target
+data
+.git
+*.json
+index.html

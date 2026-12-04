@@ -32,7 +32,6 @@ import java.util.stream.Collectors;
 public class AusenciaService {
 
     /* Una sola solicitud no puede pasar de este tope (vacaciones completas + margen) */
-    static final int MAX_DIAS = 90;
     static final int DIAS_VACACIONES_ANUALES = 30;
     private static final List<Ausencia.Estado> VIGENTES = List.of(Ausencia.Estado.PENDIENTE, Ausencia.Estado.APROBADA);
     private static final DateTimeFormatter FECHA = DateTimeFormatter.ofPattern("dd/MM/yyyy");
@@ -176,10 +175,17 @@ public class AusenciaService {
                 .stream().collect(Collectors.groupingBy(Ausencia::getTrabajadorId));
     }
 
-    /* Días del mes cubiertos por alguna ausencia aprobada (no son faltas) */
+    /* Ausencias aprobadas de un trabajador que tocan el rango */
+    @Transactional(readOnly = true)
+    public List<Ausencia> aprobadasEntre(Long trabajadorId, LocalDate desde, LocalDate hasta) {
+        return ausenciaRepository.buscarCruces(trabajadorId, List.of(Ausencia.Estado.APROBADA), desde, hasta);
+    }
+
+    /* Días del mes cubiertos por alguna ausencia aprobada (no son faltas). La hora de lactancia no cuenta: ese día trabaja. */
     public static Set<LocalDate> diasJustificados(List<Ausencia> ausencias, YearMonth periodo) {
         Set<LocalDate> dias = new HashSet<>();
         for (Ausencia a : ausencias) {
+            if (!a.getTipo().ausente()) continue;
             for (LocalDate d = a.getDesde(); !d.isAfter(a.getHasta()); d = d.plusDays(1)) {
                 if (YearMonth.from(d).equals(periodo)) dias.add(d);
             }
@@ -212,13 +218,24 @@ public class AusenciaService {
             throw new IllegalArgumentException("La fecha final no puede ser anterior a la inicial");
         }
         int dias = (int) (datos.hasta().toEpochDay() - datos.desde().toEpochDay()) + 1;
-        if (dias > MAX_DIAS) {
-            throw new IllegalArgumentException("Una sola ausencia no puede pasar de " + MAX_DIAS + " días");
+        if (dias > datos.tipo().maxDias()) {
+            throw new IllegalArgumentException(datos.tipo().texto() + ": máximo " + datos.tipo().maxDias()
+                    + " días por solicitud (" + datos.tipo().ley() + ")");
+        }
+        if (datos.tipo() == Ausencia.Tipo.FAMILIAR_GRAVE) {
+            int usados = diasDelAnio(t.getId(), Ausencia.Tipo.FAMILIAR_GRAVE, datos.desde().getYear());
+            if (usados + dias > Ausencia.Tipo.FAMILIAR_GRAVE.maxDias()) {
+                throw new ReglaNegocioException("La licencia por familiar grave es de hasta 7 días al año (Ley 30012); en "
+                        + datos.desde().getYear() + " ya usó " + usados + ". Los días adicionales pueden compensarse con vacaciones.");
+            }
         }
         if (t.getFechaIngreso() != null && datos.desde().isBefore(t.getFechaIngreso())) {
             throw new IllegalArgumentException("La ausencia empieza antes del ingreso del trabajador");
         }
-        List<Ausencia> cruces = ausenciaRepository.buscarCruces(t.getId(), VIGENTES, datos.desde(), datos.hasta());
+        // La hora de lactancia no es una ausencia: no choca con vacaciones ni otras licencias, solo con otra lactancia
+        List<Ausencia> cruces = ausenciaRepository.buscarCruces(t.getId(), VIGENTES, datos.desde(), datos.hasta()).stream()
+                .filter(c -> c.getTipo().ausente() == datos.tipo().ausente())
+                .toList();
         if (!cruces.isEmpty()) {
             Ausencia c = cruces.getFirst();
             throw new ReglaNegocioException("Se cruza con " + c.getTipo().texto().toLowerCase() + " del "
@@ -228,8 +245,9 @@ public class AusenciaService {
         if (datos.tipo() == Ausencia.Tipo.VACACIONES) {
             vacacionesService.validarSolicitud(t, datos.desde(), datos.hasta(), porRrhh);
         }
-        if (datos.tipo() == Ausencia.Tipo.DESCANSO_MEDICO && (datos.documento() == null || datos.documento().isBlank())) {
-            throw new IllegalArgumentException("Adjunta el certificado médico o el CITT de EsSalud (PDF o foto)");
+        if (datos.tipo().requiereDocumento() && (datos.documento() == null || datos.documento().isBlank())) {
+            throw new IllegalArgumentException("Adjunta el sustento de la " + datos.tipo().texto().toLowerCase() + ": "
+                    + sustento(datos.tipo()) + " (PDF o foto)");
         }
         Ausencia a = new Ausencia();
         a.setTrabajadorId(t.getId());
@@ -299,7 +317,7 @@ public class AusenciaService {
         Map<String, Integer> medicoPorAnio = new java.util.HashMap<>();
         return lista.stream().map(a -> {
             Trabajador t = fichas.get(a.getTrabajadorId());
-            boolean subsidio = a.getTipo() == Ausencia.Tipo.DESCANSO_MEDICO
+            boolean subsidio = a.getTipo() == Ausencia.Tipo.MATERNIDAD || a.getTipo() == Ausencia.Tipo.DESCANSO_MEDICO
                     && diasMedicoDelAnio(a.getTrabajadorId(), a.getDesde().getYear(), a.getHasta(), medicoPorAnio) > 20;
             return new AusenciaResponse(a.getId(), a.getTrabajadorId(), t == null ? null : t.getNombres(),
                     t == null ? null : t.getArea(), a.getTipo(), a.getTipo().texto(), a.getTipo().conGoce(),
@@ -319,6 +337,42 @@ public class AusenciaService {
                     LocalDate h = x.getHasta().isAfter(hasta) ? hasta : x.getHasta();
                     return (int) (h.toEpochDay() - d.toEpochDay()) + 1;
                 }).sum());
+    }
+
+    /* Días del tipo indicado (aprobados o pendientes) que el trabajador tiene en el año calendario */
+    private int diasDelAnio(Long trabajadorId, Ausencia.Tipo tipo, int anio) {
+        LocalDate ini = LocalDate.of(anio, 1, 1);
+        LocalDate fin = LocalDate.of(anio, 12, 31);
+        return ausenciaRepository.buscarCruces(trabajadorId, VIGENTES, ini, fin).stream()
+                .filter(a -> a.getTipo() == tipo)
+                .mapToInt(a -> {
+                    LocalDate d = a.getDesde().isBefore(ini) ? ini : a.getDesde();
+                    LocalDate h = a.getHasta().isAfter(fin) ? fin : a.getHasta();
+                    return (int) (h.toEpochDay() - d.toEpochDay()) + 1;
+                }).sum();
+    }
+
+    /* Qué documento sustenta cada licencia */
+    static String sustento(Ausencia.Tipo tipo) {
+        return switch (tipo) {
+            case DESCANSO_MEDICO -> "certificado médico o CITT de EsSalud";
+            case MATERNIDAD -> "CITT de EsSalud o certificado médico con la fecha probable de parto";
+            case PATERNIDAD, LACTANCIA -> "acta o partida de nacimiento del hijo";
+            case FAMILIAR_GRAVE -> "certificado médico del familiar y documento que acredite el parentesco";
+            default -> "documento que lo sustente";
+        };
+    }
+
+    /* Días de la hora de lactancia aprobada en el mes: ese día la tolerancia de entrada sube una hora */
+    public static Set<LocalDate> diasLactancia(List<Ausencia> ausencias, YearMonth periodo) {
+        Set<LocalDate> dias = new HashSet<>();
+        for (Ausencia a : ausencias) {
+            if (a.getTipo() != Ausencia.Tipo.LACTANCIA) continue;
+            for (LocalDate d = a.getDesde(); !d.isAfter(a.getHasta()); d = d.plusDays(1)) {
+                if (YearMonth.from(d).equals(periodo)) dias.add(d);
+            }
+        }
+        return dias;
     }
 
     private static String limpio(String texto) {

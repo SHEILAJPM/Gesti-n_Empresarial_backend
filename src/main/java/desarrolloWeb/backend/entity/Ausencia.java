@@ -17,24 +17,53 @@ import java.time.LocalDateTime;
 @Table(name = "ausencias")
 public class Ausencia {
 
+    /* Tipos de ausencia y licencias de la ley peruana.
+       maxDias: tope de una sola solicitud · documento: exige sustento adjunto · ausente: el trabajador no asiste
+       (la hora de lactancia no es ausencia: trabaja con una hora menos y no cuenta como tardanza) */
     public enum Tipo {
-        VACACIONES("Vacaciones", true),
-        DESCANSO_MEDICO("Descanso médico", true),
-        PERMISO_CON_GOCE("Permiso con goce", true),
-        PERMISO_SIN_GOCE("Permiso sin goce", false);
+        VACACIONES("Vacaciones", true, 90, false, true, "D. Leg. 713"),
+        DESCANSO_MEDICO("Descanso médico", true, 90, true, true, "Certificado médico o CITT; desde el día 21 del año subsidia EsSalud"),
+        PERMISO_CON_GOCE("Permiso con goce", true, 90, false, true, "Acuerdo con el empleador"),
+        PERMISO_SIN_GOCE("Permiso sin goce", false, 90, false, true, "Acuerdo con el empleador"),
+        MATERNIDAD("Licencia por maternidad", true, 128, true, true,
+                "Ley 26644: 98 días (49 prenatales y 49 posnatales); 30 más por parto múltiple o hijo con discapacidad. Subsidia EsSalud"),
+        PATERNIDAD("Licencia por paternidad", true, 30, true, true,
+                "Ley 29409 (mod. Ley 30807): 10 días; 20 por parto prematuro o múltiple; 30 por enfermedad grave o discapacidad"),
+        FAMILIAR_GRAVE("Licencia por familiar grave", true, 7, true, true,
+                "Ley 30012: hasta 7 días al año por hijo, padre, madre, cónyuge o conviviente con enfermedad grave o accidente"),
+        LACTANCIA("Hora de lactancia", true, 366, true, false,
+                "Ley 27240: 1 hora diaria hasta que el hijo cumpla 1 año; no se descuenta");
 
         private final String texto;
         private final boolean conGoce;
+        private final int maxDias;
+        private final boolean documento;
+        private final boolean ausente;
+        private final String ley;
 
-        Tipo(String texto, boolean conGoce) {
+        Tipo(String texto, boolean conGoce, int maxDias, boolean documento, boolean ausente, String ley) {
             this.texto = texto;
             this.conGoce = conGoce;
+            this.maxDias = maxDias;
+            this.documento = documento;
+            this.ausente = ausente;
+            this.ley = ley;
         }
 
         public String texto() { return texto; }
 
         /* Con goce: se paga aunque no trabaje. Sin goce: no es falta, pero ese día no se paga. */
         public boolean conGoce() { return conGoce; }
+
+        public int maxDias() { return maxDias; }
+
+        /* Exige adjuntar el sustento (certificado, CITT, partida de nacimiento…) */
+        public boolean requiereDocumento() { return documento; }
+
+        /* false solo en la hora de lactancia: el trabajador asiste, con una hora menos */
+        public boolean ausente() { return ausente; }
+
+        public String ley() { return ley; }
     }
 
     public enum Estado { PENDIENTE, APROBADA, RECHAZADA, ANULADA }

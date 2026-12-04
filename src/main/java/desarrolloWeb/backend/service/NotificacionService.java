@@ -55,6 +55,8 @@ public class NotificacionService {
     @org.springframework.beans.factory.annotation.Autowired
     private RostroService rostroService;
     @org.springframework.beans.factory.annotation.Autowired
+    private AsistenciaService asistenciaService;
+    @org.springframework.beans.factory.annotation.Autowired
     private desarrolloWeb.backend.repository.RostroTrabajadorRepository rostroRepository;
     @org.springframework.beans.factory.annotation.Autowired
     private desarrolloWeb.backend.repository.MovimientoBancarioRepository movimientoBancarioRepository;
@@ -119,6 +121,9 @@ public class NotificacionService {
             agregar(avisos, "vac-sin-programar", "alerta", "Necesitan descanso",
                     "trabajadores ganaron sus vacaciones y no tienen nada programado", "/ausencias",
                     (int) rolVacacional.stream().filter(r -> "alerta".equals(r.nivel())).count());
+            agregar(avisos, "abandono", "peligro", "Posible abandono de trabajo",
+                    "trabajadores con faltas injustificadas seguidas o reiteradas (D.S. 003-97-TR)", "/asistencia",
+                    asistenciaService.posiblesAbandonos().size());
             agregar(avisos, "rostros", "alerta", "Rostros por aprobar", "fotos de referencia para verificar la asistencia",
                     "/asistencia", (int) rostroService.rostrosPendientes());
             agregar(avisos, "por-verificar", "alerta", "Marcaciones por verificar",

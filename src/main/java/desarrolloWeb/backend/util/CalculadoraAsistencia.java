@@ -42,6 +42,13 @@ public final class CalculadoraAsistencia {
     public static Resultado calcular(List<Marcacion> marcaciones, YearMonth periodo, LocalDate ingreso,
                                      LocalDate cese, LocalDate hoy, LocalTime horaEntrada, int toleranciaMinutos,
                                      Set<LocalDate> justificados) {
+        return calcular(marcaciones, periodo, ingreso, cese, hoy, horaEntrada, toleranciaMinutos, justificados, Set.of());
+    }
+
+    /* lactancia: días con hora de lactancia (Ley 27240): la entrada se corre una hora y no es tardanza */
+    public static Resultado calcular(List<Marcacion> marcaciones, YearMonth periodo, LocalDate ingreso,
+                                     LocalDate cese, LocalDate hoy, LocalTime horaEntrada, int toleranciaMinutos,
+                                     Set<LocalDate> justificados, Set<LocalDate> lactancia) {
         Map<LocalDate, List<Marcacion>> porDia = marcaciones.stream()
                 .sorted(Comparator.comparing(Marcacion::getFechaHora))
                 .collect(Collectors.groupingBy(m -> m.getFechaHora().toLocalDate(), TreeMap::new, Collectors.toList()));
@@ -56,9 +63,11 @@ public final class CalculadoraAsistencia {
             List<Marcacion> lista = dia.getValue();
             Marcacion primeraEntrada = lista.stream().filter(m -> m.getTipo() == TipoMarcacion.ENTRADA)
                     .findFirst().orElse(null);
-            if (primeraEntrada != null && primeraEntrada.getFechaHora().toLocalTime().isAfter(limite)) {
+            LocalTime entradaDia = lactancia.contains(dia.getKey()) ? horaEntrada.plusHours(1) : horaEntrada;
+            LocalTime limiteDia = lactancia.contains(dia.getKey()) ? limite.plusHours(1) : limite;
+            if (primeraEntrada != null && primeraEntrada.getFechaHora().toLocalTime().isAfter(limiteDia)) {
                 tardanzas++;
-                minutosTarde += (int) Duration.between(horaEntrada, primeraEntrada.getFechaHora().toLocalTime()).toMinutes();
+                minutosTarde += (int) Duration.between(entradaDia, primeraEntrada.getFechaHora().toLocalTime()).toMinutes();
             }
 
             LocalDateTime abierta = null;

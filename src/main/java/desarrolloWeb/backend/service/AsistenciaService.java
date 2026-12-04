@@ -162,7 +162,8 @@ public class AsistenciaService {
         // Las marcaciones pendientes de verificación o rechazadas no cuentan
         marcaciones = marcaciones.stream().filter(Marcacion::cuenta).toList();
         return CalculadoraAsistencia.calcular(marcaciones, periodo, t.getFechaIngreso(), t.getFechaCese(),
-                LocalDate.now(reloj), entrada, tolerancia, AusenciaService.diasJustificados(ausencias, periodo));
+                LocalDate.now(reloj), entrada, tolerancia, AusenciaService.diasJustificados(ausencias, periodo),
+                AusenciaService.diasLactancia(ausencias, periodo));
     }
 
     private static ResumenAsistenciaResponse.Fila fila(Trabajador t, CalculadoraAsistencia.Resultado r) {
@@ -180,6 +181,66 @@ public class AsistenciaService {
             throw new IllegalArgumentException("No hay asistencia de un mes futuro");
         }
         return periodo;
+    }
+
+    /* Posible abandono de trabajo (D.S. 003-97-TR, art. 25 h): faltas injustificadas por más de 3 días seguidos,
+       más de 5 en 30 días o más de 15 en 180 días. Solo cuenta desde que el trabajador usa el sistema de asistencia
+       (antes no hay registro). Las ausencias aprobadas no son faltas. RRHH decide: el sistema solo avisa. */
+    public record AlertaAbandono(Long trabajadorId, String nombres, String area, String causal, int faltasSeguidas,
+                                 int faltasEn30Dias, int faltasEn180Dias, List<LocalDate> ultimasFaltas) {
+    }
+
+    @Transactional(readOnly = true)
+    public List<AlertaAbandono> posiblesAbandonos() {
+        LocalDate hoy = LocalDate.now(reloj);
+        LocalDate desde = hoy.minusDays(180);
+        List<AlertaAbandono> alertas = new java.util.ArrayList<>();
+        for (Trabajador t : trabajadorRepository.findAll()) {
+            if (!t.estaActivo()) continue;
+            List<Marcacion> marcaciones = marcacionRepository.findByTrabajadorIdAndFechaHoraBetweenOrderByFechaHoraAsc(
+                    t.getId(), desde.atStartOfDay(), hoy.atStartOfDay());
+            List<Marcacion> todas = marcacionRepository.findByTrabajadorId(t.getId());
+            if (todas.isEmpty()) continue;
+            LocalDate primera = todas.stream().map(m -> m.getFechaHora().toLocalDate()).min(LocalDate::compareTo).orElseThrow();
+            java.util.Set<LocalDate> presentes = marcaciones.stream().filter(m -> !"RECHAZADA".equals(m.getVerificacion()))
+                    .map(m -> m.getFechaHora().toLocalDate()).collect(Collectors.toSet());
+            java.util.Set<LocalDate> justificados = new java.util.HashSet<>();
+            for (Ausencia a : ausenciaService.aprobadasEntre(t.getId(), desde, hoy)) {
+                if (!a.getTipo().ausente()) continue;
+                for (LocalDate d = a.getDesde(); !d.isAfter(a.getHasta()); d = d.plusDays(1)) justificados.add(d);
+            }
+            int diasSemana = t.getDiasPorSemana() == null ? 5 : t.getDiasPorSemana();
+            LocalDate inicio = primera.isAfter(desde) ? primera : desde;
+            if (t.getFechaIngreso() != null && t.getFechaIngreso().isAfter(inicio)) inicio = t.getFechaIngreso();
+            List<LocalDate> faltas = new java.util.ArrayList<>();
+            int seguidas = 0;
+            int maxSeguidas = 0;
+            for (LocalDate d = inicio; d.isBefore(hoy); d = d.plusDays(1)) {
+                boolean laborable = d.getDayOfWeek() != java.time.DayOfWeek.SUNDAY
+                        && (diasSemana == 6 || d.getDayOfWeek() != java.time.DayOfWeek.SATURDAY);
+                if (!laborable) continue;
+                if (!presentes.contains(d) && !justificados.contains(d)) {
+                    faltas.add(d);
+                    maxSeguidas = Math.max(maxSeguidas, ++seguidas);
+                } else {
+                    seguidas = 0;
+                }
+            }
+            int max30 = 0;
+            for (LocalDate f : faltas) {
+                LocalDate fin = f.plusDays(29);
+                max30 = Math.max(max30, (int) faltas.stream().filter(x -> !x.isBefore(f) && !x.isAfter(fin)).count());
+            }
+            String causal = maxSeguidas > 3 ? "Más de 3 días seguidos de falta injustificada (" + maxSeguidas + ")"
+                    : max30 > 5 ? "Más de 5 faltas injustificadas en 30 días (" + max30 + ")"
+                    : faltas.size() > 15 ? "Más de 15 faltas injustificadas en 180 días (" + faltas.size() + ")"
+                    : null;
+            if (causal != null) {
+                alertas.add(new AlertaAbandono(t.getId(), t.getNombres(), t.getArea(), causal, maxSeguidas, max30, faltas.size(),
+                        faltas.subList(Math.max(0, faltas.size() - 10), faltas.size())));
+            }
+        }
+        return alertas;
     }
 
     public List<Marcacion> listarTodas() {
