@@ -53,6 +53,11 @@ public class ExportacionSunatService {
 
     /* Tabla 22 del PLAME (conceptos remunerativos y descuentos) */
     static final String REMUNERACION_BASICA = "0121";
+    static final String SOBRETIEMPO_25 = "0105";
+    static final String SOBRETIEMPO_35 = "0106";
+    static final String REMUNERACION_VACACIONAL = "0118";
+    static final String ADELANTO = "0701";
+    static final String RETENCION_JUDICIAL = "0703";
     static final String TARDANZAS = "0704";
     static final String INASISTENCIAS = "0705";
     static final String COMISION_AFP = "0601";
@@ -161,8 +166,24 @@ public class ExportacionSunatService {
         for (PlanillaDetalle d : planilla.getDetalles()) {
             String tipoDoc = d.getDocumentoIdentidad().length() == 8 ? "01" : "04";
             String doc = d.getDocumentoIdentidad();
-            BigDecimal basica = d.getRemuneracionBruta().add(d.getDescuentoInasistencias()).add(d.getDescuentoTardanzas());
+            BigDecimal basica = d.getRemuneracionBruta().add(d.getDescuentoInasistencias()).add(d.getDescuentoTardanzas())
+                    .subtract(d.getSobretiempo25()).subtract(d.getSobretiempo35()).subtract(d.getCompensacionVacacional());
             rem.add(linea(tipoDoc, doc, REMUNERACION_BASICA, monto(basica), monto(basica)));
+            if (d.getSobretiempo25().signum() > 0) {
+                rem.add(linea(tipoDoc, doc, SOBRETIEMPO_25, monto(d.getSobretiempo25()), monto(d.getSobretiempo25())));
+            }
+            if (d.getSobretiempo35().signum() > 0) {
+                rem.add(linea(tipoDoc, doc, SOBRETIEMPO_35, monto(d.getSobretiempo35()), monto(d.getSobretiempo35())));
+            }
+            if (d.getCompensacionVacacional().signum() > 0) {
+                rem.add(linea(tipoDoc, doc, REMUNERACION_VACACIONAL, monto(d.getCompensacionVacacional()), monto(d.getCompensacionVacacional())));
+            }
+            if (d.getDescuentoAdelantos().signum() > 0) {
+                rem.add(linea(tipoDoc, doc, ADELANTO, monto(d.getDescuentoAdelantos()), monto(d.getDescuentoAdelantos())));
+            }
+            if (d.getRetencionJudicial().signum() > 0) {
+                rem.add(linea(tipoDoc, doc, RETENCION_JUDICIAL, monto(d.getRetencionJudicial()), monto(d.getRetencionJudicial())));
+            }
             if (d.getDescuentoTardanzas().signum() > 0) {
                 rem.add(linea(tipoDoc, doc, TARDANZAS, monto(d.getDescuentoTardanzas()), monto(d.getDescuentoTardanzas())));
             }

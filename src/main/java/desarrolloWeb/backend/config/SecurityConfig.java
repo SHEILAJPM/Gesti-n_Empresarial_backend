@@ -111,6 +111,18 @@ public class SecurityConfig {
                 .requestMatchers("/api/ausencias", "/api/ausencias/**")
                     .hasAnyRole("ADMIN", "RRHH")
 
+                // Gestión laboral: sobretiempo, adelantos, retenciones judiciales y reducción de vacaciones
+                .requestMatchers("/api/sobretiempos", "/api/sobretiempos/**",
+                        "/api/descuentos-programados", "/api/descuentos-programados/**",
+                        "/api/acuerdos-vacacionales", "/api/acuerdos-vacacionales/**")
+                    .hasAnyRole("ADMIN", "RRHH")
+
+                // Beneficios sociales: RRHH y Contabilidad ven el cálculo; Contabilidad registra el pago
+                .requestMatchers(HttpMethod.GET, "/api/beneficios/**")
+                    .hasAnyRole("ADMIN", "RRHH", "CONTABILIDAD")
+                .requestMatchers("/api/beneficios/**")
+                    .hasAnyRole("ADMIN", "CONTABILIDAD")
+
                 // Portal del trabajador: cada uno solo ve y marca lo suyo (el servicio exige la ficha vinculada)
                 .requestMatchers("/api/mi", "/api/mi/**")
                     .authenticated()

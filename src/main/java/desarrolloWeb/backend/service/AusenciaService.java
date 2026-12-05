@@ -43,6 +43,10 @@ public class AusenciaService {
     private final desarrolloWeb.backend.repository.DocumentoAusenciaRepository documentoRepository;
     private final Clock reloj = Clock.system(PortalService.ZONA);
 
+    // Opcional: avisos por correo (si no hay SMTP no hace nada)
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private CorreoService correo;
+
     public AusenciaService(AusenciaRepository ausenciaRepository, TrabajadorRepository trabajadorRepository,
                            FichaService fichaService, VacacionesService vacacionesService,
                            desarrolloWeb.backend.repository.DocumentoAusenciaRepository documentoRepository) {
@@ -87,6 +91,13 @@ public class AusenciaService {
         a.setResueltaPor(usuario);
         a.setResueltaEn(LocalDateTime.now(reloj));
         a.setComentario(limpio(datos.comentario()));
+        if (correo != null) {
+            trabajadorRepository.findById(a.getTrabajadorId()).ifPresent(t -> correo.enviar(t.getCorreo(),
+                    a.getTipo().texto() + (aprobar ? " aprobada" : " rechazada"),
+                    "Hola " + t.getNombres() + ":\n\nTu solicitud de " + a.getTipo().texto().toLowerCase() + " del " + a.getDesde()
+                            + " al " + a.getHasta() + " fue " + (aprobar ? "APROBADA" : "RECHAZADA") + " por " + usuario + "."
+                            + (a.getComentario() == null ? "" : "\nComentario: " + a.getComentario())));
+        }
         return mapear(List.of(a)).getFirst();
     }
 
@@ -116,7 +127,14 @@ public class AusenciaService {
         if (datos.desde().isBefore(LocalDate.now(reloj).minusDays(30))) {
             throw new IllegalArgumentException("Solo puedes pedir días desde hace un mes; para fechas anteriores habla con RRHH");
         }
-        return mapear(List.of(guardar(nueva(yo, datos, username, false), datos))).getFirst();
+        AusenciaResponse r = mapear(List.of(guardar(nueva(yo, datos, username, false), datos))).getFirst();
+        if (correo != null) {
+            correo.aRrhh("Nueva solicitud: " + r.tipoTexto() + " de " + yo.getNombres(),
+                    yo.getNombres() + " (" + (yo.getArea() == null ? "sin área" : yo.getArea()) + ") pide " + r.tipoTexto().toLowerCase()
+                            + " del " + r.desde() + " al " + r.hasta() + " (" + r.dias() + " días)."
+                            + "\nRevísala en Recursos humanos > Vacaciones y permisos.");
+        }
+        return r;
     }
 
     /* El trabajador retira su solicitud mientras sigue pendiente */

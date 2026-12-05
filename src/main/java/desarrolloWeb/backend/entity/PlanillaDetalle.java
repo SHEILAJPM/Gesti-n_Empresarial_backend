@@ -1,6 +1,8 @@
 package desarrolloWeb.backend.entity;
 
+import jakarta.persistence.CollectionTable;
 import jakarta.persistence.Column;
+import jakarta.persistence.ElementCollection;
 import jakarta.persistence.Entity;
 import jakarta.persistence.FetchType;
 import jakarta.persistence.GeneratedValue;
@@ -12,6 +14,8 @@ import jakarta.persistence.Table;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.List;
 
 /* Línea de la planilla para un trabajador: copia sus datos del momento para que la boleta no cambie */
 @Entity
@@ -94,6 +98,50 @@ public class PlanillaDetalle {
 
     @Column(name = "descuento_tardanzas", nullable = false, precision = 12, scale = 2)
     private BigDecimal descuentoTardanzas = BigDecimal.ZERO;
+
+    // Sobretiempo del mes: valor hora = sueldo / 30 / 8; 25 % adicional las 2 primeras horas del día, 35 % las demás
+    @Column(name = "horas_sobretiempo", nullable = false, precision = 6, scale = 2)
+    private BigDecimal horasSobretiempo = BigDecimal.ZERO;
+
+    @Column(name = "sobretiempo_25", nullable = false, precision = 12, scale = 2)
+    private BigDecimal sobretiempo25 = BigDecimal.ZERO;
+
+    @Column(name = "sobretiempo_35", nullable = false, precision = 12, scale = 2)
+    private BigDecimal sobretiempo35 = BigDecimal.ZERO;
+
+    // Compensación por reducción de vacaciones pagada este mes (D. Leg. 1405)
+    @Column(name = "compensacion_vacacional", nullable = false, precision = 12, scale = 2)
+    private BigDecimal compensacionVacacional = BigDecimal.ZERO;
+
+    // Se descuentan del neto, después de pensión y renta
+    @Column(name = "retencion_judicial", nullable = false, precision = 12, scale = 2)
+    private BigDecimal retencionJudicial = BigDecimal.ZERO;
+
+    @Column(name = "descuento_adelantos", nullable = false, precision = 12, scale = 2)
+    private BigDecimal descuentoAdelantos = BigDecimal.ZERO;
+
+    @ElementCollection
+    @CollectionTable(name = "planilla_descuentos_aplicados", joinColumns = @JoinColumn(name = "planilla_detalle_id"))
+    private List<DescuentoAplicado> descuentosAplicados = new ArrayList<>();
+
+    /* Neto antes de retenciones judiciales y adelantos */
+    public BigDecimal netoLegal() {
+        return neto.add(retencionJudicial).add(descuentoAdelantos);
+    }
+
+    public BigDecimal getHorasSobretiempo() { return horasSobretiempo; }
+    public void setHorasSobretiempo(BigDecimal horasSobretiempo) { this.horasSobretiempo = horasSobretiempo; }
+    public BigDecimal getSobretiempo25() { return sobretiempo25; }
+    public void setSobretiempo25(BigDecimal sobretiempo25) { this.sobretiempo25 = sobretiempo25; }
+    public BigDecimal getSobretiempo35() { return sobretiempo35; }
+    public void setSobretiempo35(BigDecimal sobretiempo35) { this.sobretiempo35 = sobretiempo35; }
+    public BigDecimal getCompensacionVacacional() { return compensacionVacacional; }
+    public void setCompensacionVacacional(BigDecimal compensacionVacacional) { this.compensacionVacacional = compensacionVacacional; }
+    public BigDecimal getRetencionJudicial() { return retencionJudicial; }
+    public void setRetencionJudicial(BigDecimal retencionJudicial) { this.retencionJudicial = retencionJudicial; }
+    public BigDecimal getDescuentoAdelantos() { return descuentoAdelantos; }
+    public void setDescuentoAdelantos(BigDecimal descuentoAdelantos) { this.descuentoAdelantos = descuentoAdelantos; }
+    public List<DescuentoAplicado> getDescuentosAplicados() { return descuentosAplicados; }
 
     public Integer getFaltas() { return faltas; }
     public void setFaltas(Integer faltas) { this.faltas = faltas; }

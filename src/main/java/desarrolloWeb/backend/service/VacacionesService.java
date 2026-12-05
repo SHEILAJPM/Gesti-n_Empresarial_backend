@@ -3,6 +3,7 @@ package desarrolloWeb.backend.service;
 import desarrolloWeb.backend.entity.Ausencia;
 import desarrolloWeb.backend.entity.Marcacion;
 import desarrolloWeb.backend.entity.Trabajador;
+import desarrolloWeb.backend.repository.AcuerdoVacacionalRepository;
 import desarrolloWeb.backend.repository.AusenciaRepository;
 import desarrolloWeb.backend.repository.MarcacionRepository;
 import desarrolloWeb.backend.repository.TrabajadorRepository;
@@ -51,7 +52,7 @@ public class VacacionesService {
     public record Periodo(int numero, LocalDate desde, LocalDate hasta, LocalDate derechoDesde, LocalDate venceEl,
                           int gozados, int programados, int solicitados, int saldo, int fraccionados,
                           int diasEfectivos, int recordRequerido, boolean recordCumplido, EstadoPeriodo estado,
-                          long diasParaVencer) {
+                          long diasParaVencer, int reducidos) {
     }
 
     public record Resumen(Long trabajadorId, String nombres, String area, LocalDate fechaIngreso, int diasPorSemana,
@@ -61,9 +62,11 @@ public class VacacionesService {
     private final TrabajadorRepository trabajadorRepository;
     private final AusenciaRepository ausenciaRepository;
     private final MarcacionRepository marcacionRepository;
+    private final AcuerdoVacacionalRepository acuerdoRepository;
 
     public VacacionesService(TrabajadorRepository trabajadorRepository, AusenciaRepository ausenciaRepository,
-                             MarcacionRepository marcacionRepository) {
+                             MarcacionRepository marcacionRepository, AcuerdoVacacionalRepository acuerdoRepository) {
+        this.acuerdoRepository = acuerdoRepository;
         this.trabajadorRepository = trabajadorRepository;
         this.ausenciaRepository = ausenciaRepository;
         this.marcacionRepository = marcacionRepository;
@@ -98,7 +101,7 @@ public class VacacionesService {
         Periodo porVencer = periodos.stream().filter(p -> p.estado() == EstadoPeriodo.POR_VENCER).findFirst().orElse(null);
         Periodo disponible = periodos.stream().filter(p -> p.estado() == EstadoPeriodo.DISPONIBLE).findFirst().orElse(null);
         if (vencido != null) {
-            alerta = "Venció el plazo (" + vencido.venceEl() + ") con " + (DIAS_POR_PERIODO - vencido.gozados())
+            alerta = "Venció el plazo (" + vencido.venceEl() + ") con " + (DIAS_POR_PERIODO - vencido.reducidos() - vencido.gozados())
                     + " días sin gozar: corresponde indemnización vacacional";
             nivel = "peligro";
         } else if (porVencer != null) {
@@ -143,9 +146,9 @@ public class VacacionesService {
         if (pedidos < BLOQUE_MINIMO) {
             Periodo destino = r.periodos().stream().filter(p -> p.saldo() > 0
                     && (derecho(p.estado()) || (adelanto && p.estado() == EstadoPeriodo.EN_CURSO))).findFirst().orElse(null);
-            if (destino != null && destino.fraccionados() + pedidos > MAXIMO_FRACCIONADO) {
-                throw new desarrolloWeb.backend.exception.ReglaNegocioException("En el periodo " + destino.numero() + " ya se tomaron "
-                        + destino.fraccionados() + " días en partes de menos de 7 días; la ley permite hasta "
+            if (destino != null && destino.fraccionados() + destino.reducidos() + pedidos > MAXIMO_FRACCIONADO) {
+                throw new desarrolloWeb.backend.exception.ReglaNegocioException("En el periodo " + destino.numero() + " ya se usaron "
+                        + (destino.fraccionados() + destino.reducidos()) + " días en partes de menos de 7 días o reducidos por acuerdo; la ley permite hasta "
                         + MAXIMO_FRACCIONADO + ". Pide un bloque de " + BLOQUE_MINIMO + " días seguidos o más.");
             }
         }
@@ -164,6 +167,17 @@ public class VacacionesService {
         int[] programados = new int[cantidad];
         int[] solicitados = new int[cantidad];
         int[] fraccionados = new int[cantidad];
+        // Días vendidos por acuerdo de reducción (D. Leg. 1405): ese periodo tiene menos días por gozar
+        int[] reducidos = new int[cantidad];
+        int[] capacidad = new int[cantidad];
+        List<desarrolloWeb.backend.entity.AcuerdoVacacional> acuerdos = t.getId() == null ? List.of()
+                : acuerdoRepository.findByTrabajadorIdAndAnuladoFalse(t.getId());
+        for (int i = 0; i < cantidad; i++) {
+            LocalDate inicio = rangos.get(i)[0];
+            reducidos[i] = acuerdos.stream().filter(a -> a.getPeriodoDesde().equals(inicio))
+                    .mapToInt(desarrolloWeb.backend.entity.AcuerdoVacacional::getDias).sum();
+            capacidad[i] = DIAS_POR_PERIODO - reducidos[i];
+        }
 
         // Cada día de vacaciones (aprobadas o solicitadas) se imputa al periodo más antiguo que tenga días libres
         List<Ausencia> vacaciones = ausencias.stream()
@@ -175,7 +189,7 @@ public class VacacionesService {
             boolean corta = a.dias() < BLOQUE_MINIMO;
             for (LocalDate d = a.getDesde(); !d.isAfter(a.getHasta()); d = d.plusDays(1)) {
                 int i = 0;
-                while (i < cantidad && gozados[i] + programados[i] + solicitados[i] >= DIAS_POR_PERIODO) i++;
+                while (i < cantidad && gozados[i] + programados[i] + solicitados[i] >= capacidad[i]) i++;
                 if (i == cantidad) break;
                 if (a.getEstado() == Ausencia.Estado.PENDIENTE) solicitados[i]++;
                 else if (d.isBefore(hoy)) gozados[i]++;
@@ -201,19 +215,19 @@ public class VacacionesService {
             int efectivos = efectivos(t, desde, hasta, hoy, primeraMarcacion, justificados);
             boolean completo = !derechoDesde.isAfter(hoy);
             boolean record = efectivos >= requerido;
-            int saldo = DIAS_POR_PERIODO - gozados[i] - programados[i] - solicitados[i];
+            int saldo = capacidad[i] - gozados[i] - programados[i] - solicitados[i];
             long paraVencer = ChronoUnit.DAYS.between(hoy, venceEl);
             EstadoPeriodo estado;
             if (!completo) estado = EstadoPeriodo.EN_CURSO;
             else if (!record) estado = EstadoPeriodo.SIN_RECORD;
-            else if (gozados[i] >= DIAS_POR_PERIODO) estado = EstadoPeriodo.GOZADO;
+            else if (gozados[i] >= capacidad[i]) estado = EstadoPeriodo.GOZADO;
             else if (venceEl.isBefore(hoy)) estado = EstadoPeriodo.VENCIDO;
             else if (saldo <= 0) estado = EstadoPeriodo.PROGRAMADO;
             else if (paraVencer <= AVISO_DIAS) estado = EstadoPeriodo.POR_VENCER;
             else estado = EstadoPeriodo.DISPONIBLE;
             lista.add(new Periodo(i + 1, desde, hasta, derechoDesde, venceEl, gozados[i], programados[i], solicitados[i],
                     Math.max(0, estado == EstadoPeriodo.SIN_RECORD ? 0 : saldo), fraccionados[i], efectivos, requerido,
-                    record, estado, paraVencer));
+                    record, estado, paraVencer, reducidos[i]));
         }
         return lista;
     }

@@ -53,14 +53,22 @@ public record PlanillaResponse(
             int diasSinGoce,
             int minutosTardanza,
             BigDecimal descuentoInasistencias,
-            BigDecimal descuentoTardanzas) {
+            BigDecimal descuentoTardanzas,
+            BigDecimal horasSobretiempo,
+            BigDecimal pagoSobretiempo,
+            BigDecimal compensacionVacacional,
+            BigDecimal retencionJudicial,
+            BigDecimal descuentoAdelantos,
+            BigDecimal netoLegal) {
 
         public static Detalle de(PlanillaDetalle d, String estadoPago) {
             return new Detalle(d.getId(), d.getTrabajadorId(), d.getNombres(), d.getDocumentoIdentidad(), d.getCargo(),
                     d.getArea(), d.getFechaIngreso(), d.getSueldoBase(), d.getDiasLaborados(), d.getRemuneracionBruta(),
                     d.getSistemaPension(), d.getAfp(), d.getTasaPension(), d.getDescuentoPension(), d.getEssalud(),
                     d.getRentaQuinta(), d.getNeto(), d.getPagoId(), estadoPago, d.getFaltas(), d.getDiasSinGoce(),
-                    d.getMinutosTardanza(), d.getDescuentoInasistencias(), d.getDescuentoTardanzas());
+                    d.getMinutosTardanza(), d.getDescuentoInasistencias(), d.getDescuentoTardanzas(),
+                    d.getHorasSobretiempo(), d.getSobretiempo25().add(d.getSobretiempo35()), d.getCompensacionVacacional(),
+                    d.getRetencionJudicial(), d.getDescuentoAdelantos(), d.netoLegal());
         }
     }
 }

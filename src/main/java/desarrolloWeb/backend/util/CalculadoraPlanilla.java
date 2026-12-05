@@ -59,10 +59,40 @@ public final class CalculadoraPlanilla {
     /* Horas de la jornada para valorizar la tardanza: un minuto vale sueldo / 30 / 8 / 60 */
     public static final int HORAS_JORNADA = 8;
 
-    /* Descuento por días no pagados (faltas injustificadas y permisos sin goce): sueldo / 30 por día */
+    /* Días no pagados de un permiso sin goce (y compensación por día de vacaciones reducido): sueldo / 30 por día */
     public static BigDecimal descuentoDias(BigDecimal sueldo, int dias) {
         return sueldo.multiply(BigDecimal.valueOf(dias))
                 .divide(BigDecimal.valueOf(DIAS_MES), 2, RoundingMode.HALF_UP);
+    }
+
+    /* Falta injustificada: se pierde el día y la parte proporcional del descanso semanal remunerado
+       (1/6 del domingo por cada día de la semana): sueldo / 30 × 7/6 = sueldo × 7 / 180 por falta */
+    public static BigDecimal descuentoFaltas(BigDecimal sueldo, int faltas) {
+        return sueldo.multiply(BigDecimal.valueOf(7L * faltas))
+                .divide(BigDecimal.valueOf(180), 2, RoundingMode.HALF_UP);
+    }
+
+    /* Horas extra del mes (D.S. 007-2002-TR): valor hora = sueldo / 30 / 8.
+       Cada día, las 2 primeras horas se pagan con 25 % adicional y las siguientes con 35 %. */
+    public record Sobretiempo(BigDecimal horas, BigDecimal pago25, BigDecimal pago35) {
+        public BigDecimal total() { return pago25.add(pago35); }
+    }
+
+    public static final BigDecimal RECARGO_25 = new BigDecimal("1.25");
+    public static final BigDecimal RECARGO_35 = new BigDecimal("1.35");
+
+    public static Sobretiempo sobretiempo(BigDecimal sueldo, java.util.List<BigDecimal> horasPorDia) {
+        BigDecimal valorHora = sueldo.divide(BigDecimal.valueOf((long) DIAS_MES * HORAS_JORNADA), 6, RoundingMode.HALF_UP);
+        BigDecimal dos = BigDecimal.valueOf(2);
+        BigDecimal h25 = BigDecimal.ZERO;
+        BigDecimal h35 = BigDecimal.ZERO;
+        for (BigDecimal h : horasPorDia) {
+            h25 = h25.add(h.min(dos));
+            h35 = h35.add(h.subtract(dos).max(BigDecimal.ZERO));
+        }
+        return new Sobretiempo(h25.add(h35).setScale(2, RoundingMode.HALF_UP),
+                valorHora.multiply(RECARGO_25).multiply(h25).setScale(2, RoundingMode.HALF_UP),
+                valorHora.multiply(RECARGO_35).multiply(h35).setScale(2, RoundingMode.HALF_UP));
     }
 
     /* Descuento por minutos de tardanza */
@@ -111,8 +141,14 @@ public final class CalculadoraPlanilla {
        pensión, EsSalud y renta (lo no trabajado no es remuneración) */
     public static Calculo calcular(BigDecimal sueldo, int diasLaborados, String sistema, String afp, Parametros p,
                                    BigDecimal descuentoAsistencia) {
+        return calcular(sueldo, diasLaborados, sistema, afp, p, descuentoAsistencia, BigDecimal.ZERO);
+    }
+
+    /* adicionales: sobretiempo y compensación vacacional; son remuneración, así que pagan pensión, EsSalud y renta */
+    public static Calculo calcular(BigDecimal sueldo, int diasLaborados, String sistema, String afp, Parametros p,
+                                   BigDecimal descuentoAsistencia, BigDecimal adicionales) {
         BigDecimal bruto = proporcional(sueldo, diasLaborados).subtract(descuentoAsistencia).max(BigDecimal.ZERO)
-                .setScale(2, RoundingMode.HALF_UP);
+                .add(adicionales).setScale(2, RoundingMode.HALF_UP);
         BigDecimal tasa = tasaPension(sistema, afp);
 
         BigDecimal pension;

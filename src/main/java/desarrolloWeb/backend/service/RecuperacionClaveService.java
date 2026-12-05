@@ -18,6 +18,9 @@ import java.util.stream.Collectors;
 @Service
 public class RecuperacionClaveService {
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private CorreoService correo;
+
     public record Pendiente(Long id, Long usuarioId, String usuario, String rol, LocalDateTime solicitadaEn) {
     }
 
@@ -38,7 +41,14 @@ public class RecuperacionClaveService {
         usuarioRepository.findByUsername(username.trim())
                 .filter(Usuario::isActivo)
                 .filter(u -> !solicitudRepository.existsByUsuarioIdAndAtendidaEnIsNull(u.getId()))
-                .ifPresent(u -> solicitudRepository.save(new SolicitudClave(u.getId(), LocalDateTime.now(PortalService.ZONA))));
+                .ifPresent(u -> {
+                    solicitudRepository.save(new SolicitudClave(u.getId(), LocalDateTime.now(PortalService.ZONA)));
+                    if (correo != null) {
+                        correo.aAdministrador("Pedido de nueva contraseña: " + u.getUsername(),
+                                "El usuario " + u.getUsername() + " (" + u.getRol() + ") olvidó su contraseña."
+                                        + "\nAsígnale una nueva en Sistema > Usuarios.");
+                    }
+                });
     }
 
     @Transactional(readOnly = true)

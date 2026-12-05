@@ -51,8 +51,22 @@ class PlanillaServiceTest {
     @Spy
     private ParametrosPlanilla parametros = new ParametrosPlanilla();
 
+    @Mock
+    private SobretiempoService sobretiempoService;
+    @Mock
+    private DescuentoProgramadoService descuentoService;
+    @Mock
+    private AcuerdoVacacionalService acuerdoService;
+
     @InjectMocks
     private PlanillaService planillaService;
+
+    @org.junit.jupiter.api.BeforeEach
+    void sinConceptosAdicionales() {
+        org.mockito.Mockito.lenient().when(acuerdoService.compensacionDelMes(any(), any())).thenReturn(BigDecimal.ZERO);
+        org.mockito.Mockito.lenient().when(descuentoService.aplicar(any(), any(), any()))
+                .thenReturn(new DescuentoProgramadoService.Aplicacion(BigDecimal.ZERO, BigDecimal.ZERO, List.of()));
+    }
 
     private static final YearMonth PERIODO = YearMonth.of(2026, 9);
 

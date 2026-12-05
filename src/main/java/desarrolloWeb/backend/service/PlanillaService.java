@@ -48,11 +48,22 @@ public class PlanillaService {
 
     private final AsistenciaService asistenciaService;
     private final AusenciaService ausenciaService;
+    private final SobretiempoService sobretiempoService;
+    private final DescuentoProgramadoService descuentoService;
+    private final AcuerdoVacacionalService acuerdoService;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private CorreoService correo;
 
     public PlanillaService(PlanillaRepository planillaRepository, TrabajadorRepository trabajadorRepository,
                            PagoRepository pagoRepository, PagoService pagoService,
                            PlanillaDetalleRepository detalleRepository, ParametrosPlanilla parametros,
-                           AsistenciaService asistenciaService, AusenciaService ausenciaService) {
+                           AsistenciaService asistenciaService, AusenciaService ausenciaService,
+                           SobretiempoService sobretiempoService, DescuentoProgramadoService descuentoService,
+                           AcuerdoVacacionalService acuerdoService) {
+        this.sobretiempoService = sobretiempoService;
+        this.descuentoService = descuentoService;
+        this.acuerdoService = acuerdoService;
         this.asistenciaService = asistenciaService;
         this.ausenciaService = ausenciaService;
         this.detalleRepository = detalleRepository;
@@ -80,8 +91,11 @@ public class PlanillaService {
         return generar(anio, mes, usuario, false);
     }
 
-    /* descontarAsistencia: resta faltas injustificadas y días sin goce (sueldo / 30 por día) y tardanzas
-       (sueldo / 30 / 8 / 60 por minuto). Los días con vacaciones, descanso médico o permiso con goce se pagan. */
+    /* descontarAsistencia: resta las faltas injustificadas (sueldo × 7 / 180: el día más la parte del descanso
+       semanal), los días sin goce (sueldo / 30) y las tardanzas (sueldo / 30 / 8 / 60 por minuto). Los días con
+       vacaciones, descanso médico, licencias o permiso con goce se pagan.
+       Siempre se suman el sobretiempo y la compensación por reducción de vacaciones, y al final se descuentan las
+       retenciones judiciales y los adelantos. */
     @Transactional
     public PlanillaResponse generar(int anio, int mes, String usuario, boolean descontarAsistencia) {
         YearMonth periodo = YearMonth.of(anio, mes);
@@ -133,11 +147,20 @@ public class PlanillaService {
         for (PlanillaDetalle d : planilla.getDetalles()) {
             Pago pago = pagoService.registrar(d.getDocumentoIdentidad(), concepto, d.getNeto(), fechaPago);
             d.setPagoId(pago.getId());
+            descuentoService.consumir(d.getDescuentosAplicados(), usuario);
         }
         planilla.setEstado(EstadoPlanilla.APROBADA);
         planilla.setFechaAprobacion(LocalDateTime.now());
         planilla.setAprobadaPor(usuario);
         planilla.setFechaPago(fechaPago);
+        if (correo != null) {
+            for (PlanillaDetalle d : planilla.getDetalles()) {
+                trabajadorRepository.findById(d.getTrabajadorId()).ifPresent(t -> correo.enviar(t.getCorreo(),
+                        "Tu boleta de " + concepto.substring(7) + " está lista",
+                        "Hola " + t.getNombres() + ":\n\nSe aprobó la planilla. Neto a pagar: S/ " + d.getNeto()
+                                + "\nFecha de pago: " + fechaPago + "\nPuedes ver tu boleta en Mi espacio > Mis boletas."));
+            }
+        }
         return toResponse(planillaRepository.save(planilla), true);
     }
 
@@ -191,13 +214,20 @@ public class PlanillaService {
             faltas = asistencia.faltas();
             sinGoce = AusenciaService.diasSinGoce(ausencias, periodo, desde, hasta);
             minutosTarde = asistencia.minutosTardanza();
-            // Nunca se descuentan más días de los que se pagan en el mes
-            int noPagados = Math.min(dias, faltas + sinGoce);
-            descInasistencias = CalculadoraPlanilla.descuentoDias(t.getSueldo(), noPagados);
-            descTardanzas = CalculadoraPlanilla.descuentoTardanza(t.getSueldo(), minutosTarde);
+            // Nunca se descuenta más de lo que se paga en el mes
+            int faltasDesc = Math.min(dias, faltas);
+            int sinGoceDesc = Math.min(dias - faltasDesc, sinGoce);
+            BigDecimal pagable = CalculadoraPlanilla.descuentoDias(t.getSueldo(), dias);
+            descInasistencias = CalculadoraPlanilla.descuentoFaltas(t.getSueldo(), faltasDesc)
+                    .add(CalculadoraPlanilla.descuentoDias(t.getSueldo(), sinGoceDesc)).min(pagable);
+            descTardanzas = CalculadoraPlanilla.descuentoTardanza(t.getSueldo(), minutosTarde)
+                    .min(pagable.subtract(descInasistencias));
         }
+        CalculadoraPlanilla.Sobretiempo sobretiempo = CalculadoraPlanilla.sobretiempo(t.getSueldo(),
+                sobretiempoService.horasDelMes(t.getId(), periodo));
+        BigDecimal compensacion = acuerdoService.compensacionDelMes(t.getId(), periodo).setScale(2);
         CalculadoraPlanilla.Calculo base = CalculadoraPlanilla.calcular(t.getSueldo(), dias, t.getSistemaPension(),
-                t.getAfp(), p, descInasistencias.add(descTardanzas));
+                t.getAfp(), p, descInasistencias.add(descTardanzas), sobretiempo.total().add(compensacion));
 
         // Renta de 5ta: se proyecta el año con lo ya pagado en planillas aprobadas de meses anteriores
         List<PlanillaDetalle> anteriores = detalleRepository.buscarAnterioresDelAnio(
@@ -209,6 +239,7 @@ public class PlanillaService {
         BigDecimal renta = CalculadoraPlanilla.retencionQuinta(periodo.getMonthValue(), base.remuneracionBruta(),
                 t.getSueldo(), percibido, retenido, p);
         CalculadoraPlanilla.Calculo c = base.conRentaQuinta(renta);
+        DescuentoProgramadoService.Aplicacion programados = descuentoService.aplicar(t.getId(), periodo, c.neto());
         PlanillaDetalle d = new PlanillaDetalle();
         d.setTrabajadorId(t.getId());
         d.setNombres(t.getNombres());
@@ -225,7 +256,14 @@ public class PlanillaService {
         d.setDescuentoPension(c.descuentoPension());
         d.setEssalud(c.essalud());
         d.setRentaQuinta(c.rentaQuinta());
-        d.setNeto(c.neto());
+        d.setNeto(c.neto().subtract(programados.retencionJudicial()).subtract(programados.adelantos()));
+        d.setHorasSobretiempo(sobretiempo.horas());
+        d.setSobretiempo25(sobretiempo.pago25());
+        d.setSobretiempo35(sobretiempo.pago35());
+        d.setCompensacionVacacional(compensacion);
+        d.setRetencionJudicial(programados.retencionJudicial());
+        d.setDescuentoAdelantos(programados.adelantos());
+        d.getDescuentosAplicados().addAll(programados.aplicados());
         d.setFaltas(faltas);
         d.setDiasSinGoce(sinGoce);
         d.setMinutosTardanza(minutosTarde);
