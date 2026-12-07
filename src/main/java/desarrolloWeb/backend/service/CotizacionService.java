@@ -11,13 +11,11 @@ import desarrolloWeb.backend.entity.Cliente;
 import desarrolloWeb.backend.entity.Cotizacion;
 import desarrolloWeb.backend.entity.CotizacionItem;
 import desarrolloWeb.backend.entity.FormaPago;
-import desarrolloWeb.backend.entity.TipoComprobante;
 import desarrolloWeb.backend.exception.RecursoNoEncontradoException;
 import desarrolloWeb.backend.exception.ReglaNegocioException;
 import desarrolloWeb.backend.repository.ClienteRepository;
 import desarrolloWeb.backend.repository.CotizacionRepository;
 import desarrolloWeb.backend.util.CalculadoraTributaria;
-import desarrolloWeb.backend.util.ValidadorDocumento;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -40,7 +38,6 @@ public class CotizacionService {
     private final ConfiguracionTributariaService configuracionService;
     private final VentaService ventaService;
     private final CalculadoraTributaria calculadora = new CalculadoraTributaria();
-    private final ValidadorDocumento validador = new ValidadorDocumento();
 
     public CotizacionService(CotizacionRepository cotizacionRepository, ClienteRepository clienteRepository,
                              ConfiguracionTributariaService configuracionService, VentaService ventaService) {
@@ -113,13 +110,12 @@ public class CotizacionService {
             throw new ReglaNegocioException("La cotización venció el " + c.getValidaHasta()
                     + ": actualiza su vigencia (y los precios, si cambiaron) antes de convertirla");
         }
-        TipoComprobante tipo = validador.tipoComprobantePara(c.getCliente().getDocumento());
         List<VentaRequest.Item> items = c.getItems().stream()
                 .map(i -> new VentaRequest.Item(i.getProductoId(), i.getCodigo(), i.getDescripcion(), i.getUnidad(),
                         i.getCantidad(), i.getValorUnitario()))
                 .toList();
         FormaPago forma = datos == null || datos.formaPago() == null ? FormaPago.CONTADO : datos.formaPago();
-        VentaRequest pedido = new VentaRequest(c.getCliente().getDocumento(), ventaService.siguienteNumero(tipo), null,
+        VentaRequest pedido = new VentaRequest(c.getCliente().getDocumento(), null, null,
                 hoy(), items, forma, datos == null ? null : datos.cuotas(),
                 recortar("Cotización " + c.getNumero() + (c.getObservaciones() == null ? "" : " · " + c.getObservaciones()), 250),
                 datos == null ? null : datos.almacenId());

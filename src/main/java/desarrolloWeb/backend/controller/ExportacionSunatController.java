@@ -32,6 +32,11 @@ public class ExportacionSunatController {
         return descarga(exportacion.registroCompras(anio, mes));
     }
 
+    @GetMapping("/api/tributario/ple/kardex")
+    public ResponseEntity<byte[]> registroKardex(@RequestParam int anio, @RequestParam int mes) {
+        return descarga(exportacion.registroKardex(anio, mes));
+    }
+
     @GetMapping("/api/planillas/{id}/plame")
     public ResponseEntity<byte[]> plame(@PathVariable Long id) {
         return descarga(exportacion.plame(id));

@@ -63,6 +63,10 @@ public class Venta {
     @Embedded
     private ComprobanteSunat sunat = new ComprobanteSunat();
 
+    /* Baja del comprobante cuando la venta se anula; se reintenta sin volver a emitir */
+    @Embedded
+    private ComunicacionBaja baja = new ComunicacionBaja();
+
     @Enumerated(EnumType.STRING)
     @Column(name = "forma_pago", nullable = false, length = 7)
     private FormaPago formaPago = FormaPago.CONTADO;
@@ -221,5 +225,16 @@ public class Venta {
 
     public void setSunat(ComprobanteSunat sunat) {
         this.sunat = sunat;
+    }
+
+    public ComunicacionBaja getBaja() {
+        if (baja == null) {
+            baja = new ComunicacionBaja();
+        }
+        return baja;
+    }
+
+    public void setBaja(ComunicacionBaja baja) {
+        this.baja = baja;
     }
 }

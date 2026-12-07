@@ -316,4 +316,25 @@ class SecurityMatrizTest {
     void rrhhSinInventario() throws Exception {
         mockMvc.perform(get("/api/inventario").with(httpBasic("rrhh1", "Rrhh123"))).andExpect(status().isForbidden());
     }
+
+    @Test
+    @DisplayName("SIRE y parámetros normativos · Contabilidad consulta y concilia, Admin configura y reabre")
+    void sireYParametrosMatriz() throws Exception {
+        mockMvc.perform(get("/api/tributario/parametros").with(httpBasic("contabilidad1", "Conta123")))
+                .andExpect(status().isOk());
+        mockMvc.perform(post("/api/tributario/parametros").with(httpBasic("contabilidad1", "Conta123"))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"codigo\":\"TEST_PARAM\",\"categoria\":\"TRIBUTARIO\",\"valor\":\"1\",\"tipoDato\":\"NUMERO\",\"descripcion\":\"Prueba\",\"vigenteDesde\":\"2026-01-01\"}"))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(post("/api/tributario/parametros").with(httpBasic("admin", "Admin123"))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"codigo\":\"TEST_PARAM\",\"categoria\":\"TRIBUTARIO\",\"valor\":\"1\",\"tipoDato\":\"NUMERO\",\"descripcion\":\"Prueba\",\"vigenteDesde\":\"2026-01-01\"}"))
+                .andExpect(status().isCreated());
+        mockMvc.perform(get("/api/tributario/sire/validar?anio=2026&mes=3").with(httpBasic("contabilidad1", "Conta123")))
+                .andExpect(status().isOk());
+        mockMvc.perform(get("/api/tributario/sire/validar?anio=2026&mes=3").with(vendedor()))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(post("/api/tributario/sire/periodos/2026/3/reabrir").with(httpBasic("contabilidad1", "Conta123")))
+                .andExpect(status().isForbidden());
+    }
 }

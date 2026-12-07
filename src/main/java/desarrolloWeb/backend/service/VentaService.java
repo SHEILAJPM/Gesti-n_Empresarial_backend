@@ -2,6 +2,7 @@ package desarrolloWeb.backend.service;
 
 import desarrolloWeb.backend.util.UsuarioActual;
 import desarrolloWeb.backend.dto.TicketPromedioResponse;
+import desarrolloWeb.backend.dto.ComunicacionBajaResponse;
 import desarrolloWeb.backend.dto.VentaRequest;
 import desarrolloWeb.backend.dto.VentaResponse;
 import desarrolloWeb.backend.dto.VentasPorComprobante;
@@ -11,13 +12,15 @@ import desarrolloWeb.backend.entity.FormaPago;
 import desarrolloWeb.backend.entity.MovimientoStock;
 import desarrolloWeb.backend.entity.Producto;
 import desarrolloWeb.backend.entity.TipoComprobante;
+import desarrolloWeb.backend.entity.TipoSerie;
 import desarrolloWeb.backend.entity.Venta;
 import desarrolloWeb.backend.entity.VentaCuota;
 import desarrolloWeb.backend.entity.VentaItem;
 import desarrolloWeb.backend.repository.ProductoRepository;
 import desarrolloWeb.backend.util.UnidadMedida;
 import desarrolloWeb.backend.util.MontoEnLetras;
-import desarrolloWeb.backend.exception.DocumentoInvalidoException;
+import desarrolloWeb.backend.util.PromedioMonetario;
+import desarrolloWeb.backend.util.HuellaSolicitud;
 import desarrolloWeb.backend.exception.RecursoNoEncontradoException;
 import desarrolloWeb.backend.exception.ReglaNegocioException;
 import desarrolloWeb.backend.repository.ClienteRepository;
@@ -33,6 +36,7 @@ import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 
 @Service
 public class VentaService {
@@ -43,6 +47,8 @@ public class VentaService {
     private final FacturacionService facturacionService;
     private final ProductoRepository productoRepository;
     private final InventarioService inventarioService;
+    private final CorrelativoService correlativoService;
+    private final IdempotenciaService idempotenciaService;
     private final CalculadoraTributaria calculadora = new CalculadoraTributaria();
     private final ValidadorDocumento validador = new ValidadorDocumento();
 
@@ -51,33 +57,53 @@ public class VentaService {
                         ConfiguracionTributariaService configuracionService,
                         FacturacionService facturacionService,
                         ProductoRepository productoRepository,
-                        InventarioService inventarioService) {
+                        InventarioService inventarioService,
+                        CorrelativoService correlativoService,
+                        IdempotenciaService idempotenciaService) {
         this.productoRepository = productoRepository;
         this.inventarioService = inventarioService;
         this.ventaRepository = ventaRepository;
         this.clienteRepository = clienteRepository;
         this.configuracionService = configuracionService;
         this.facturacionService = facturacionService;
+        this.correlativoService = correlativoService;
+        this.idempotenciaService = idempotenciaService;
     }
 
     @PreAuthorize("hasAnyRole('ADMIN', 'ADMINISTRACION', 'VENDEDOR')")
     @Transactional
     public VentaResponse registrar(VentaRequest request) {
+        return registrarInterno(request);
+    }
+
+    /* Emisión con Idempotency-Key: misma clave + mismo cuerpo devuelve la venta ya creada (reintento seguro
+       tras un timeout de red). Una clave distinta o un cuerpo distinto se tratan como operaciones nuevas. */
+    @PreAuthorize("hasAnyRole('ADMIN', 'ADMINISTRACION', 'VENDEDOR')")
+    @Transactional
+    public VentaResponse registrar(VentaRequest request, String clave) {
+        if (clave == null || clave.isBlank()) {
+            return registrarInterno(request);
+        }
+        String limpia = clave.trim();
+        String huella = HuellaSolicitud.calcular(request);
+        String usuario = UsuarioActual.nombre();
+        Optional<Long> previa = idempotenciaService.buscarVenta(limpia, usuario, huella);
+        if (previa.isPresent()) {
+            return toResponse(obtenerEntidad(previa.get()), true);
+        }
+        idempotenciaService.reclamar(limpia, usuario, huella);
+        VentaResponse creada = registrarInterno(request);
+        idempotenciaService.completar(limpia, usuario, creada.id());
+        return creada;
+    }
+
+    private VentaResponse registrarInterno(VentaRequest request) {
         Cliente cliente = clienteRepository.findByDocumento(request.documentoCliente())
                 .orElseThrow(() -> new RecursoNoEncontradoException(
                         "No existe un cliente con documento " + request.documentoCliente()));
 
         TipoComprobante tipo = validador.tipoComprobantePara(cliente.getDocumento());
-        if (!request.numeroComprobante().startsWith(tipo.getPrefijo())) {
-            throw new DocumentoInvalidoException("El cliente con " + cliente.getTipoDocumento()
-                    + " requiere " + tipo + ": el comprobante debe empezar con '" + tipo.getPrefijo() + "'");
-        }
-
-        if (ventaRepository.existsByNumeroComprobante(request.numeroComprobante())) {
-            // Otra persona registró ese número mientras se llenaba el formulario: se sugiere el siguiente libre
-            throw new ReglaNegocioException("Ya existe una venta con el comprobante " + request.numeroComprobante()
-                    + ". El siguiente número libre es " + siguienteNumero(tipo));
-        }
+        // El número lo asigna el servidor desde series_comprobante: lo que envíe el cliente se ignora
 
         BigDecimal tasa = configuracionService.obtenerTasaVigente(ConfiguracionTributariaService.CODIGO_IGV);
         List<VentaItem> lineas = construirLineas(request.items(), tasa);
@@ -94,10 +120,13 @@ public class VentaService {
         }
         BigDecimal total = calculadora.calcularTotal(base, tasa);
 
+        // Se reserva el correlativo recién cuando la venta es válida; si algo falla, la transacción lo devuelve
+        String numero = correlativoService.siguiente(TipoSerie.paraVenta(tipo));
+
         Venta venta = new Venta();
         venta.setCliente(cliente);
         venta.setTipoComprobante(tipo);
-        venta.setNumeroComprobante(request.numeroComprobante());
+        venta.setNumeroComprobante(numero);
         venta.setFecha(request.fecha());
         venta.setMontoSinIgv(base);
         venta.setIgv(calculadora.calcularIgv(base, tasa));
@@ -206,15 +235,10 @@ public class VentaService {
         return toResponse(venta);
     }
 
-    /* Siguiente número libre de la serie F001 o B001, considerando lo ya emitido en el proveedor */
+    /* Siguiente número que se asignaría (solo vista previa; la emisión reserva el correlativo de verdad) */
     @Transactional(readOnly = true)
     public String siguienteNumero(TipoComprobante tipo) {
-        String serie = tipo.getPrefijo() + "001";
-        // El máximo se calcula en la base: no hace falta traer todas las ventas
-        Long maximo = ventaRepository.maximoCorrelativo(serie + "-", serie.length() + 2);
-        int local = (maximo == null ? 0 : Math.toIntExact(maximo)) + 1;
-        String codigoTipo = tipo == TipoComprobante.FACTURA ? "01" : "03";
-        return serie + "-" + facturacionService.siguienteCorrelativo(codigoTipo, serie, local);
+        return correlativoService.previsualizar(TipoSerie.paraVenta(tipo));
     }
 
     @Transactional(readOnly = true)
@@ -260,8 +284,35 @@ public class VentaService {
         venta.setEstado(EstadoVenta.ANULADA);
         // La mercadería vuelve al almacén (solo lo que no regresó antes con notas de crédito)
         inventarioService.devolverVenta(venta, MovimientoStock.Motivo.ANULACION_VENTA, venta.getNumeroComprobante() + " anulada");
+        // Si SUNAT ya aceptó el comprobante, se envía la baja; si falla queda en ERROR y se reintenta
         facturacionService.anular(venta, "Anulación de la operación");
         return toResponse(venta);
+    }
+
+    /* Reintenta la comunicación de baja de una venta anulada cuyo comprobante sí fue aceptado */
+    @PreAuthorize("hasAnyRole('ADMIN', 'CONTABILIDAD')")
+    @Transactional
+    public VentaResponse reintentarBaja(Long id) {
+        Venta venta = obtenerEntidad(id);
+        validarBajaDeVentaAnulada(venta);
+        facturacionService.reintentarBaja(venta);
+        return toResponse(venta);
+    }
+
+    /* Igual que reintentarBaja, pero lo llama el planificador: no hay usuario autenticado que autorizar */
+    @Transactional
+    public void reintentarBajaProgramada(Long id) {
+        Venta venta = obtenerEntidad(id);
+        if (venta.getEstado() != EstadoVenta.ANULADA) {
+            return;
+        }
+        facturacionService.reintentarBaja(venta);
+    }
+
+    private static void validarBajaDeVentaAnulada(Venta venta) {
+        if (venta.getEstado() != EstadoVenta.ANULADA) {
+            throw new ReglaNegocioException("Solo se reintenta la baja de una venta anulada");
+        }
     }
 
     @Transactional(readOnly = true)
@@ -277,11 +328,9 @@ public class VentaService {
     @Transactional(readOnly = true)
     public TicketPromedioResponse calcularTicketPromedio(LocalDate desde, LocalDate hasta) {
         validarPeriodo(desde, hasta);
-        Double promedio = ventaRepository.promedioMontoSinIgv(EstadoVenta.EMITIDA, desde, hasta);
-
-        BigDecimal ticket = promedio == null
-                ? BigDecimal.ZERO.setScale(2)
-                : BigDecimal.valueOf(promedio).setScale(2, RoundingMode.HALF_UP);
+        VentaRepository.ResumenMonto resumen = ventaRepository.resumirMontoSinIgv(EstadoVenta.EMITIDA, desde, hasta);
+        long cantidad = resumen == null || resumen.getCantidad() == null ? 0 : resumen.getCantidad();
+        BigDecimal ticket = PromedioMonetario.promedio(resumen == null ? null : resumen.getTotal(), cantidad);
         return new TicketPromedioResponse(desde, hasta, ticket);
     }
 
@@ -337,6 +386,7 @@ public class VentaService {
                 items,
                 cuotas,
                 completo ? MontoEnLetras.convertir(venta.getMontoTotal()) : null,
-                venta.getEmitidaPor());
+                venta.getEmitidaPor(),
+                ComunicacionBajaResponse.de(venta.getBaja()));
     }
 }

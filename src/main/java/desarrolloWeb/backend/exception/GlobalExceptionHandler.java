@@ -124,7 +124,7 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(Exception.class)
     public ResponseEntity<ErrorResponse> manejarInesperado(Exception ex, HttpServletRequest req) {
         log.error("Error no controlado en {}", req.getRequestURI(), ex);
-        return responder(HttpStatus.INTERNAL_SERVER_ERROR, "Error interno: " + ex.getMessage(), req);
+        return responder(HttpStatus.INTERNAL_SERVER_ERROR, "Ocurri\u00f3 un error interno. Int\u00e9ntelo de nuevo m\u00e1s tarde.", req);
     }
 
     private ResponseEntity<ErrorResponse> responder(HttpStatus status, String mensaje, HttpServletRequest req) {

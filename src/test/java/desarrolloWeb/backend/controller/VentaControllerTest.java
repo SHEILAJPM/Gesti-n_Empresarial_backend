@@ -27,6 +27,7 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -72,7 +73,23 @@ class VentaControllerTest {
 
     @Test
     @WithMockUser(username = "administracion1", roles = "ADMINISTRACION")
-    @DisplayName("POST con monto negativo y comprobante mal formado responde 400 con errores por campo")
+    @DisplayName("POST con Idempotency-Key la reenvía al servicio")
+    void registrarConClaveIdempotente() throws Exception {
+        when(ventaService.registrar(any(VentaRequest.class), eq("clave-1"))).thenReturn(ventaResponse());
+
+        mockMvc.perform(post("/api/ventas")
+                        .header("Idempotency-Key", "clave-1")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json("10203040", "B001-1", "300.00")))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.id").value(7));
+
+        verify(ventaService).registrar(any(VentaRequest.class), eq("clave-1"));
+    }
+
+    @Test
+    @WithMockUser(username = "administracion1", roles = "ADMINISTRACION")
+    @DisplayName("POST con monto negativo responde 400; el número de comprobante ya no se valida")
     void registrarResponde400PorValidacion() throws Exception {
         mockMvc.perform(post("/api/ventas")
                         .contentType(MediaType.APPLICATION_JSON)
@@ -81,8 +98,7 @@ class VentaControllerTest {
                 .andExpect(jsonPath("$.status").value(400))
                 .andExpect(jsonPath("$.mensaje").value("Datos inválidos"))
                 .andExpect(jsonPath("$.errores.montoSinIgv").value("El monto sin IGV debe ser mayor a cero"))
-                .andExpect(jsonPath("$.errores.numeroComprobante")
-                        .value("El comprobante debe tener el formato F001-123 o B001-123"));
+                .andExpect(jsonPath("$.errores.numeroComprobante").doesNotExist());
 
         verify(ventaService, never()).registrar(any());
     }
@@ -102,17 +118,17 @@ class VentaControllerTest {
 
     @Test
     @WithMockUser(username = "administracion1", roles = "ADMINISTRACION")
-    @DisplayName("POST con comprobante duplicado responde 409")
+    @DisplayName("POST que el servicio rechaza por stock responde 409")
     void registrarResponde409() throws Exception {
         when(ventaService.registrar(any(VentaRequest.class)))
-                .thenThrow(new ReglaNegocioException("Ya existe una venta con el comprobante B001-1"));
+                .thenThrow(new ReglaNegocioException("No hay stock suficiente para la venta"));
 
         mockMvc.perform(post("/api/ventas")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(json("10203040", "B001-1", "300.00")))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.status").value(409))
-                .andExpect(jsonPath("$.mensaje").value("Ya existe una venta con el comprobante B001-1"));
+                .andExpect(jsonPath("$.mensaje").value("No hay stock suficiente para la venta"));
     }
 
     @Test
@@ -144,6 +160,30 @@ class VentaControllerTest {
                 .andExpect(jsonPath("$.status").value(403));
 
         verify(ventaService, never()).anular(any());
+    }
+
+    @Test
+    @WithMockUser(username = "contabilidad1", roles = "CONTABILIDAD")
+    @DisplayName("CONTABILIDAD reintenta la baja de una venta anulada: 200")
+    void contabilidadReintentaBaja() throws Exception {
+        when(ventaService.reintentarBaja(7L)).thenReturn(ventaResponse());
+
+        mockMvc.perform(post("/api/ventas/7/reintentar-baja"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value(7));
+
+        verify(ventaService).reintentarBaja(7L);
+    }
+
+    @Test
+    @WithMockUser(username = "administracion1", roles = "ADMINISTRACION")
+    @DisplayName("ADMINISTRACION no puede reintentar la baja: 403 en JSON")
+    void administracionNoReintentaBaja() throws Exception {
+        mockMvc.perform(post("/api/ventas/7/reintentar-baja"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.status").value(403));
+
+        verify(ventaService, never()).reintentarBaja(any());
     }
 
     private String json(String documento, String numero, String monto) {

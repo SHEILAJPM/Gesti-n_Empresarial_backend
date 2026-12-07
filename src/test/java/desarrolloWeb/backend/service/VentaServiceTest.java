@@ -9,8 +9,8 @@ import desarrolloWeb.backend.entity.EstadoVenta;
 import desarrolloWeb.backend.entity.MovimientoStock;
 import desarrolloWeb.backend.entity.TipoComprobante;
 import desarrolloWeb.backend.entity.TipoDocumento;
+import desarrolloWeb.backend.entity.TipoSerie;
 import desarrolloWeb.backend.entity.Venta;
-import desarrolloWeb.backend.exception.DocumentoInvalidoException;
 import desarrolloWeb.backend.exception.RecursoNoEncontradoException;
 import desarrolloWeb.backend.exception.ReglaNegocioException;
 import desarrolloWeb.backend.repository.ClienteRepository;
@@ -31,6 +31,8 @@ import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.never;
@@ -61,12 +63,18 @@ class VentaServiceTest {
     @Mock
     private InventarioService inventarioService;
 
+    @Mock
+    private CorrelativoService correlativoService;
+
+    @Mock
+    private IdempotenciaService idempotenciaService;
+
     @InjectMocks
     private VentaService ventaService;
 
     private void prepararFactura(String numero) {
         when(clienteRepository.findByDocumento("20555666777")).thenReturn(Optional.of(clienteRuc));
-        when(ventaRepository.existsByNumeroComprobante(numero)).thenReturn(false);
+        when(correlativoService.siguiente(TipoSerie.FACTURA)).thenReturn(numero);
         when(configuracionService.obtenerTasaVigente("IGV")).thenReturn(new BigDecimal("0.1800"));
         org.mockito.Mockito.lenient().when(ventaRepository.save(any(Venta.class))).thenAnswer(inv -> inv.getArgument(0));
     }
@@ -88,6 +96,7 @@ class VentaServiceTest {
         assertEquals(new BigDecimal("3120.50"), venta.montoSinIgv());
         assertEquals(new BigDecimal("561.69"), venta.igv());
         assertEquals(new BigDecimal("3682.19"), venta.montoTotal());
+        assertEquals("F001-5", venta.numeroComprobante());
         assertEquals(2, venta.items().size());
         assertEquals(new BigDecimal("3000.00"), venta.items().get(0).valorVenta());
         assertEquals(new BigDecimal("540.00"), venta.items().get(0).igv());
@@ -132,7 +141,6 @@ class VentaServiceTest {
     @DisplayName("sin líneas ni monto no se puede emitir")
     void sinDetalleNiMonto() {
         when(clienteRepository.findByDocumento("20555666777")).thenReturn(Optional.of(clienteRuc));
-        when(ventaRepository.existsByNumeroComprobante("F001-8")).thenReturn(false);
         when(configuracionService.obtenerTasaVigente("IGV")).thenReturn(new BigDecimal("0.1800"));
 
         assertThrows(IllegalArgumentException.class, () -> ventaService.registrar(
@@ -143,7 +151,6 @@ class VentaServiceTest {
     @DisplayName("una unidad que no está en el catálogo de SUNAT se rechaza")
     void unidadInvalida() {
         when(clienteRepository.findByDocumento("20555666777")).thenReturn(Optional.of(clienteRuc));
-        when(ventaRepository.existsByNumeroComprobante("F001-9")).thenReturn(false);
         when(configuracionService.obtenerTasaVigente("IGV")).thenReturn(new BigDecimal("0.1800"));
 
         assertThrows(IllegalArgumentException.class, () -> ventaService.registrar(new VentaRequest("20555666777",
@@ -154,7 +161,7 @@ class VentaServiceTest {
     @DisplayName("las boletas no se emiten al crédito")
     void boletaAlCredito() {
         when(clienteRepository.findByDocumento("10203040")).thenReturn(Optional.of(clienteDni));
-        when(ventaRepository.existsByNumeroComprobante("B001-9")).thenReturn(false);
+        when(correlativoService.siguiente(TipoSerie.BOLETA)).thenReturn("B001-9");
         when(configuracionService.obtenerTasaVigente("IGV")).thenReturn(new BigDecimal("0.1800"));
 
         IllegalArgumentException error = assertThrows(IllegalArgumentException.class, () -> ventaService.registrar(
@@ -179,7 +186,7 @@ class VentaServiceTest {
     @DisplayName("un cliente con DNI recibe BOLETA y S/ 300.00 genera IGV 54.00")
     void registrarBoletaParaDni() {
         when(clienteRepository.findByDocumento("10203040")).thenReturn(Optional.of(clienteDni));
-        when(ventaRepository.existsByNumeroComprobante("B001-1")).thenReturn(false);
+        when(correlativoService.siguiente(TipoSerie.BOLETA)).thenReturn("B001-1");
         when(configuracionService.obtenerTasaVigente("IGV")).thenReturn(new BigDecimal("0.1800"));
         when(ventaRepository.save(any(Venta.class))).thenAnswer(inv -> {
             Venta venta = inv.getArgument(0);
@@ -192,6 +199,7 @@ class VentaServiceTest {
 
         assertAll(
                 () -> assertEquals(TipoComprobante.BOLETA, respuesta.tipoComprobante()),
+                () -> assertEquals("B001-1", respuesta.numeroComprobante()),
                 () -> assertEquals(new BigDecimal("54.00"), respuesta.igv()),
                 () -> assertEquals(new BigDecimal("354.00"), respuesta.montoTotal()),
                 () -> assertEquals(EstadoVenta.EMITIDA, respuesta.estado()),
@@ -200,27 +208,17 @@ class VentaServiceTest {
     }
 
     @Test
-    @DisplayName("un cliente con RUC y comprobante B lanza DocumentoInvalidoException (400)")
-    void rucConPrefijoBoleta() {
-        when(clienteRepository.findByDocumento("20555666777")).thenReturn(Optional.of(clienteRuc));
+    @DisplayName("el número enviado se ignora: el tipo y el correlativo los decide el servidor")
+    void ignoraNumeroEnviadoPorElCliente() {
+        prepararFactura("F001-10");
 
-        DocumentoInvalidoException error = assertThrows(DocumentoInvalidoException.class,
-                () -> ventaService.registrar(new VentaRequest("20555666777", "B001-1", BigDecimal.TEN, FECHA)));
+        VentaResponse respuesta = ventaService.registrar(
+                new VentaRequest("20555666777", "B001-999", BigDecimal.TEN, FECHA));
 
-        assertEquals("El cliente con RUC requiere FACTURA: el comprobante debe empezar con 'F'", error.getMessage());
-        verify(ventaRepository, never()).save(any());
-    }
-
-    @Test
-    @DisplayName("un número de comprobante repetido lanza 409")
-    void comprobanteDuplicado() {
-        when(clienteRepository.findByDocumento("20555666777")).thenReturn(Optional.of(clienteRuc));
-        when(ventaRepository.existsByNumeroComprobante("F001-1")).thenReturn(true);
-
-        ReglaNegocioException error = assertThrows(ReglaNegocioException.class,
-                () -> ventaService.registrar(new VentaRequest("20555666777", "F001-1", BigDecimal.TEN, FECHA)));
-
-        assertTrue(error.getMessage().startsWith("Ya existe una venta con el comprobante F001-1. El siguiente número libre es F001-"), error.getMessage());
+        assertAll(
+                () -> assertEquals(TipoComprobante.FACTURA, respuesta.tipoComprobante()),
+                () -> assertEquals("F001-10", respuesta.numeroComprobante())
+        );
     }
 
     @Test
@@ -272,6 +270,8 @@ class VentaServiceTest {
         verify(ventaRepository, never()).save(any());
         // La mercadería vuelve al almacén
         verify(inventarioService).devolverVenta(venta, MovimientoStock.Motivo.ANULACION_VENTA, venta.getNumeroComprobante() + " anulada");
+        // Y se intenta la comunicación de baja (si SUNAT había aceptado el comprobante)
+        verify(facturacionService).anular(venta, "Anulación de la operación");
     }
 
     @Test
@@ -285,9 +285,10 @@ class VentaServiceTest {
     }
 
     @Test
-    @DisplayName("el ticket promedio convierte el Double de AVG a BigDecimal con 2 decimales")
+    @DisplayName("el ticket promedio divide SUM/COUNT con BigDecimal y redondea a 2 decimales")
     void ticketPromedio() {
-        when(ventaRepository.promedioMontoSinIgv(EstadoVenta.EMITIDA, DESDE, HASTA)).thenReturn(233.3333);
+        when(ventaRepository.resumirMontoSinIgv(EstadoVenta.EMITIDA, DESDE, HASTA))
+                .thenReturn(resumen(new BigDecimal("700.00"), 3L));
 
         TicketPromedioResponse respuesta = ventaService.calcularTicketPromedio(DESDE, HASTA);
 
@@ -297,9 +298,24 @@ class VentaServiceTest {
     @Test
     @DisplayName("sin ventas en el periodo el ticket promedio es 0.00")
     void ticketPromedioSinVentas() {
-        when(ventaRepository.promedioMontoSinIgv(EstadoVenta.EMITIDA, DESDE, HASTA)).thenReturn(null);
+        when(ventaRepository.resumirMontoSinIgv(EstadoVenta.EMITIDA, DESDE, HASTA))
+                .thenReturn(resumen(null, 0L));
 
         assertEquals(new BigDecimal("0.00"), ventaService.calcularTicketPromedio(DESDE, HASTA).ticketPromedio());
+    }
+
+    private static VentaRepository.ResumenMonto resumen(BigDecimal total, Long cantidad) {
+        return new VentaRepository.ResumenMonto() {
+            @Override
+            public BigDecimal getTotal() {
+                return total;
+            }
+
+            @Override
+            public Long getCantidad() {
+                return cantidad;
+            }
+        };
     }
 
     @Test
@@ -327,6 +343,57 @@ class VentaServiceTest {
         when(ventaRepository.buscarPorEstadoYPeriodo(EstadoVenta.EMITIDA, DESDE, HASTA)).thenReturn(List.of(v1, v2));
 
         assertEquals(new BigDecimal("90.00"), ventaService.calcularTotalIgvPeriodo(DESDE, HASTA));
+    }
+
+    @Test
+    @DisplayName("con una Idempotency-Key repetida devuelve la venta original sin volver a guardar")
+    void idempotenciaDevuelveLaVentaOriginal() {
+        Venta original = new Venta();
+        original.setId(7L);
+        original.setCliente(clienteRuc);
+        original.setTipoComprobante(TipoComprobante.FACTURA);
+        original.setNumeroComprobante("F001-5");
+        original.setFecha(FECHA);
+        original.setMontoSinIgv(new BigDecimal("100.00"));
+        original.setIgv(new BigDecimal("18.00"));
+        original.setMontoTotal(new BigDecimal("118.00"));
+        original.setTasaAplicada(new BigDecimal("0.1800"));
+        original.setEstado(EstadoVenta.EMITIDA);
+
+        when(idempotenciaService.buscarVenta(eq("clave-1"), any(), anyString())).thenReturn(Optional.of(7L));
+        when(ventaRepository.findById(7L)).thenReturn(Optional.of(original));
+
+        VentaRequest pedido = new VentaRequest("20555666777", null, null, FECHA,
+                List.of(item("Mercadería", "NIU", "1", "100.00")), null, null, null);
+
+        VentaResponse respuesta = ventaService.registrar(pedido, "clave-1");
+
+        assertEquals(7L, respuesta.id());
+        assertEquals("F001-5", respuesta.numeroComprobante());
+        verify(ventaRepository, never()).save(any());
+        verify(idempotenciaService, never()).reclamar(any(), any(), any());
+        verify(idempotenciaService, never()).completar(any(), any(), any());
+    }
+
+    @Test
+    @DisplayName("una Idempotency-Key nueva guarda la venta y su huella")
+    void idempotenciaRegistraLaClave() {
+        prepararFactura("F001-10");
+        when(ventaRepository.save(any(Venta.class))).thenAnswer(inv -> {
+            Venta venta = inv.getArgument(0);
+            venta.setId(11L);
+            return venta;
+        });
+        when(idempotenciaService.buscarVenta(eq("clave-1"), any(), anyString())).thenReturn(Optional.empty());
+
+        VentaRequest pedido = new VentaRequest("20555666777", null, null, FECHA,
+                List.of(item("Mercadería", "NIU", "1", "100.00")), null, null, null);
+
+        VentaResponse respuesta = ventaService.registrar(pedido, "clave-1");
+
+        assertEquals(11L, respuesta.id());
+        verify(idempotenciaService).reclamar(eq("clave-1"), any(), anyString());
+        verify(idempotenciaService).completar(eq("clave-1"), any(), eq(11L));
     }
 
     private Venta venta(EstadoVenta estado) {

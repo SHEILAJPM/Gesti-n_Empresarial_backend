@@ -2,14 +2,21 @@ package desarrolloWeb.backend.controller;
 
 import desarrolloWeb.backend.dto.ActualizarTasaRequest;
 import desarrolloWeb.backend.dto.ConfiguracionResponse;
+import desarrolloWeb.backend.dto.ParametroNormativoDtos.ActualizarParametroRequest;
+import desarrolloWeb.backend.dto.ParametroNormativoDtos.CrearParametroRequest;
+import desarrolloWeb.backend.dto.ParametroNormativoDtos.ParametroResponse;
 import desarrolloWeb.backend.dto.ResumenTributario;
 import desarrolloWeb.backend.dto.SimulacionResponse;
 import desarrolloWeb.backend.service.ConfiguracionTributariaService;
+import desarrolloWeb.backend.service.ParametroNormativoService;
 import desarrolloWeb.backend.service.TributarioService;
+import desarrolloWeb.backend.util.UsuarioActual;
 import jakarta.validation.Valid;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -26,11 +33,14 @@ public class TributarioController {
 
     private final TributarioService tributarioService;
     private final ConfiguracionTributariaService configuracionService;
+    private final ParametroNormativoService parametroService;
 
     public TributarioController(TributarioService tributarioService,
-                                ConfiguracionTributariaService configuracionService) {
+                                ConfiguracionTributariaService configuracionService,
+                                ParametroNormativoService parametroService) {
         this.tributarioService = tributarioService;
         this.configuracionService = configuracionService;
+        this.parametroService = parametroService;
     }
 
     @GetMapping("/resumen")
@@ -60,5 +70,22 @@ public class TributarioController {
     public ResponseEntity<SimulacionResponse> calcular(@RequestParam BigDecimal monto,
                                                        @RequestParam(defaultValue = "false") boolean incluyeIgv) {
         return ResponseEntity.ok(tributarioService.simular(monto, incluyeIgv));
+    }
+
+    @GetMapping("/parametros")
+    public ResponseEntity<List<ParametroResponse>> listarParametros() {
+        return ResponseEntity.ok(parametroService.listar());
+    }
+
+    @PostMapping("/parametros")
+    public ResponseEntity<ParametroResponse> crearParametro(@Valid @RequestBody CrearParametroRequest request) {
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .body(parametroService.crear(request, UsuarioActual.nombre()));
+    }
+
+    @PutMapping("/parametros/{id}")
+    public ResponseEntity<ParametroResponse> actualizarParametro(@PathVariable Long id,
+                                                                 @Valid @RequestBody ActualizarParametroRequest request) {
+        return ResponseEntity.ok(parametroService.actualizar(id, request, UsuarioActual.nombre()));
     }
 }

@@ -39,6 +39,16 @@ public interface CompraRepository extends JpaRepository<Compra, Long> {
                                   @Param("hasta") LocalDate hasta);
 
     @Query("""
+            SELECT c
+            FROM Compra c
+            JOIN FETCH c.proveedor
+            WHERE c.fecha BETWEEN :desde AND :hasta
+            ORDER BY c.fecha ASC, c.id ASC
+            """)
+    List<Compra> buscarConProveedorPorPeriodo(@Param("desde") LocalDate desde,
+                                              @Param("hasta") LocalDate hasta);
+
+    @Query("""
             SELECT COUNT(c)
             FROM Compra c
             WHERE c.fecha BETWEEN :desde AND :hasta

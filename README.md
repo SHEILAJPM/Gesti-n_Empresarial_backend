@@ -89,6 +89,8 @@ La API queda en <http://localhost:8080>.
 | `CORS_ORIGENES` | URLs del frontend que pueden llamar a la API, separadas por coma (por defecto `http://localhost:4200`) |
 | `PLANILLA_UIT`, `PLANILLA_RMV`, `PLANILLA_RMA` | UIT del año, remuneración mínima vital y remuneración máxima asegurable (SBS). Actualizarlas cuando cambien |
 | `FOTOS_RETENCION_DIAS` | Días que se guardan las fotos de asistencia (por defecto 180; 0 = siempre). La marcación se conserva sin la imagen |
+| `FACTURACION_BAJA_REINTENTO`, `FACTURACION_BAJA_REINTENTO_CRON` | Reintento automático de bajas SUNAT pendientes (por defecto activo, cada 10 minutos) |
+| `VENTAS_IDEMPOTENCIA_RETENCION_HORAS`, `VENTAS_IDEMPOTENCIA_LIMPIEZA_CRON` | Retención de las claves de idempotencia de ventas (por defecto 48 h) y hora de limpieza |
 
 ## Autenticación y roles
 
@@ -149,7 +151,7 @@ Todos devuelven JSON. Los errores tienen siempre la misma forma: `{ timestamp, s
 | Inventario | `GET /api/inventario`, `GET /api/inventario/{productoId}/kardex`, `GET /api/inventario/motivos`, `GET /api/inventario/compras`, `POST /api/inventario/movimientos` (`operacion`: `ENTRADA`, `SALIDA` o `AJUSTE` con el conteo físico) |
 | Guías | `GET/POST /api/guias` (`?ventaId=` filtra por venta), `GET /api/guias/{id}`, `GET /api/guias/motivos`, `GET /api/guias/{id}/sunat`, `POST /api/guias/{id}/sunat/reenviar` |
 | Productos | `GET/POST /api/productos`, `PUT /api/productos/{id}`, `PATCH /api/productos/{id}/estado`, `GET /api/productos/unidades` |
-| Ventas | `GET/POST /api/ventas`, `GET /api/ventas/{id}`, `PATCH /api/ventas/{id}/anular`, `GET /api/ventas/cliente/{id}`, `GET /api/ventas/periodo`, `GET /api/ventas/igv-periodo`, `GET /api/ventas/siguiente-numero`, `GET /api/ventas/reportes/por-comprobante`, `GET /api/ventas/reportes/ticket-promedio` |
+| Ventas | `GET/POST /api/ventas`, `GET /api/ventas/{id}`, `PATCH /api/ventas/{id}/anular`, `POST /api/ventas/{id}/reintentar-baja`, `GET /api/ventas/cliente/{id}`, `GET /api/ventas/periodo`, `GET /api/ventas/igv-periodo`, `GET /api/ventas/siguiente-numero`, `GET /api/ventas/reportes/por-comprobante`, `GET /api/ventas/reportes/ticket-promedio` |
 | Facturación electrónica | `GET /api/ventas/{id}/sunat`, `POST /api/ventas/{id}/sunat/reenviar`, `GET /api/facturacion/estado` |
 | Proveedores | `GET/POST /api/proveedores`, `GET/PUT/DELETE /api/proveedores/{id}` |
 | Compras | `GET/POST /api/compras`, `GET/PUT/DELETE /api/compras/{id}`, `GET /api/compras/proveedor/{id}`, `GET /api/compras/periodo`, `GET /api/compras/igv-periodo` |
@@ -176,6 +178,18 @@ curl -u admin:TU_CLAVE http://localhost:8080/api/consultas/documento/20601030013
 
 En la raíz hay archivos JSON de ejemplo (`trabajador.json`, `asistencia.json`, `documento.json`) para probar las peticiones `POST`.
 
+### Idempotencia de la emisión
+
+`POST /api/ventas` acepta el header `Idempotency-Key` (máximo 100 caracteres). Si llega la misma clave del mismo usuario con el mismo cuerpo, el backend devuelve la venta ya creada en lugar de duplicarla; si el cuerpo cambió, responde `409`. Las claves se conservan 48 h (configurable) y el correlativo lo asigna siempre el servidor desde `series_comprobante`, nunca el cliente.
+
+```bash
+curl -u administracion1:TU_CLAVE -H "Idempotency-Key: venta-2026-0001" \
+  -H "Content-Type: application/json" \
+  -d @venta.json http://localhost:8080/api/ventas
+```
+
+Si SUNAT ya aceptó el comprobante y la venta se anula, la baja se envía en ese momento. Si el proveedor falla, la venta queda anulada y la baja en `ERROR` o `PENDIENTE`; Contabilidad puede reintentarla con `POST /api/ventas/{id}/reintentar-baja` o esperar el reintento automático.
+
 ## Tests
 
 ```bash
@@ -198,6 +212,6 @@ src/main/java/desarrolloWeb/backend/
 ├── service/      Lógica del negocio
 └── util/         Cálculos de planilla e IGV, validación de documentos, XML UBL
 src/main/resources/db/
-├── migration/      Esquema (Flyway V1 a V16)
+├── migration/      Esquema (Flyway V1 a V22)
 └── datos-ejemplo/  Datos del perfil local
 ```

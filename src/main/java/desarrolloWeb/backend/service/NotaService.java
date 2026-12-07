@@ -10,6 +10,7 @@ import desarrolloWeb.backend.entity.MovimientoStock;
 import desarrolloWeb.backend.entity.Nota;
 import desarrolloWeb.backend.entity.NotaItem;
 import desarrolloWeb.backend.entity.TipoNota;
+import desarrolloWeb.backend.entity.TipoSerie;
 import desarrolloWeb.backend.entity.Venta;
 import desarrolloWeb.backend.entity.VentaItem;
 import desarrolloWeb.backend.exception.RecursoNoEncontradoException;
@@ -45,15 +46,18 @@ public class NotaService {
     private final VentaRepository ventaRepository;
     private final FacturacionService facturacionService;
     private final InventarioService inventarioService;
+    private final CorrelativoService correlativoService;
     private final CalculadoraTributaria calculadora = new CalculadoraTributaria();
     private final Clock reloj = Clock.system(PortalService.ZONA);
 
     public NotaService(NotaRepository notaRepository, VentaRepository ventaRepository,
-                       FacturacionService facturacionService, InventarioService inventarioService) {
+                       FacturacionService facturacionService, InventarioService inventarioService,
+                       CorrelativoService correlativoService) {
         this.notaRepository = notaRepository;
         this.ventaRepository = ventaRepository;
         this.facturacionService = facturacionService;
         this.inventarioService = inventarioService;
+        this.correlativoService = correlativoService;
     }
 
     @Transactional
@@ -103,7 +107,7 @@ public class NotaService {
         Nota nota = new Nota();
         nota.setTipo(tipo);
         nota.setVenta(venta);
-        nota.setNumero(siguienteNumero(tipo, venta));
+        nota.setNumero(correlativoService.siguiente(TipoSerie.paraNota(tipo, venta.getTipoComprobante())));
         nota.setFecha(fecha);
         nota.setMotivoCodigo(motivo);
         nota.setSustento(datos.sustento().trim());
@@ -196,14 +200,6 @@ public class NotaService {
 
     private Nota obtenerEntidad(Long id) {
         return notaRepository.findById(id).orElseThrow(() -> new RecursoNoEncontradoException("No existe la nota " + id));
-    }
-
-    /* FC01-1, FC01-2... por serie; el proveedor puede indicar un correlativo mayor si ya emitió en su portal */
-    private String siguienteNumero(TipoNota tipo, Venta venta) {
-        String serie = tipo.serie(venta.getTipoComprobante());
-        Long maximo = notaRepository.maximoCorrelativo(serie + "-", serie.length() + 2);
-        int local = (maximo == null ? 0 : Math.toIntExact(maximo)) + 1;
-        return serie + "-" + facturacionService.siguienteCorrelativo(tipo.getCodigoSunat(), serie, local);
     }
 
     /* Anulación o devolución total: las mismas líneas de la venta (o una genérica si la venta no tenía detalle) */

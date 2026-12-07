@@ -39,7 +39,7 @@ public class SecurityConfig {
         CorsConfiguration configuracion = new CorsConfiguration();
         configuracion.setAllowedOriginPatterns(origenes.stream().map(String::trim).filter(o -> !o.isEmpty()).toList());
         configuracion.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
-        configuracion.setAllowedHeaders(List.of("Authorization", "Content-Type", "X-Requested-With"));
+        configuracion.setAllowedHeaders(List.of("Authorization", "Content-Type", "X-Requested-With", "Idempotency-Key"));
 
         UrlBasedCorsConfigurationSource fuente = new UrlBasedCorsConfigurationSource();
         fuente.registerCorsConfiguration("/**", configuracion);
@@ -208,6 +208,9 @@ public class SecurityConfig {
 
                 .requestMatchers(HttpMethod.PATCH, "/api/ventas/*/anular")
                     .hasAnyRole("ADMIN", "CONTABILIDAD")
+                // Reintentar la baja de un comprobante anulado: misma matriz que anular
+                .requestMatchers(HttpMethod.POST, "/api/ventas/*/reintentar-baja")
+                    .hasAnyRole("ADMIN", "CONTABILIDAD")
                 // Almacén no ve ventas ni clientes (precios, montos): trabaja con su lista de despacho
                 .requestMatchers(HttpMethod.GET, "/api/despachos", "/api/despachos/**")
                     .hasAnyRole("ADMIN", "ADMINISTRACION", "ALMACEN", "VENDEDOR")
@@ -238,6 +241,12 @@ public class SecurityConfig {
                 ).hasAnyRole("ADMIN", "ADMINISTRACION", "CONTABILIDAD")
 
                 .requestMatchers(HttpMethod.PUT, "/api/tributario/configuracion/**")
+                    .hasRole("ADMIN")
+                .requestMatchers(HttpMethod.GET, "/api/tributario/parametros")
+                    .hasAnyRole("ADMIN", "CONTABILIDAD")
+                .requestMatchers("/api/tributario/parametros", "/api/tributario/parametros/**")
+                    .hasRole("ADMIN")
+                .requestMatchers(HttpMethod.POST, "/api/tributario/sire/periodos/*/*/reabrir")
                     .hasRole("ADMIN")
                 .requestMatchers("/api/tributario", "/api/tributario/**")
                     .hasAnyRole("ADMIN", "CONTABILIDAD")
