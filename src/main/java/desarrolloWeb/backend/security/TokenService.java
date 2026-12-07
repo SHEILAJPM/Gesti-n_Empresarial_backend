@@ -11,6 +11,7 @@ import org.springframework.stereotype.Service;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.util.UUID;
 
 /* Emite el JWT de la sesión: el usuario (sub), su rol y cuándo vence */
 @Service
@@ -35,6 +36,7 @@ public class TokenService {
                 .subject(usuario.getUsername())
                 .issuedAt(ahora)
                 .expiresAt(vence)
+                .id(UUID.randomUUID().toString())
                 .claim("rol", usuario.getRol().name())
                 .build();
         JwsHeader cabecera = JwsHeader.with(MacAlgorithm.HS256).build();

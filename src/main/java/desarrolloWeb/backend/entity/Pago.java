@@ -48,6 +48,17 @@ public class Pago {
     @Column(nullable = false, length = 20)
     private String estado;
 
+    @Column(name = "creado_por", length = 50)
+    private String creadoPor;
+    @Column(name = "aprobado_por", length = 50)
+    private String aprobadoPor;
+    @Column(name = "aprobado_en")
+    private LocalDateTime aprobadoEn;
+    @Column(name = "ejecutado_por", length = 50)
+    private String ejecutadoPor;
+    @Column(name = "ejecutado_en")
+    private LocalDateTime ejecutadoEn;
+
     public Long getId() {
         return id;
     }
@@ -129,4 +140,15 @@ public class Pago {
     public void setEstado(String estado) {
         this.estado = estado;
     }
+
+    public String getCreadoPor() { return creadoPor; }
+    public void setCreadoPor(String creadoPor) { this.creadoPor = creadoPor; }
+    public String getAprobadoPor() { return aprobadoPor; }
+    public void setAprobadoPor(String aprobadoPor) { this.aprobadoPor = aprobadoPor; }
+    public LocalDateTime getAprobadoEn() { return aprobadoEn; }
+    public void setAprobadoEn(LocalDateTime aprobadoEn) { this.aprobadoEn = aprobadoEn; }
+    public String getEjecutadoPor() { return ejecutadoPor; }
+    public void setEjecutadoPor(String ejecutadoPor) { this.ejecutadoPor = ejecutadoPor; }
+    public LocalDateTime getEjecutadoEn() { return ejecutadoEn; }
+    public void setEjecutadoEn(LocalDateTime ejecutadoEn) { this.ejecutadoEn = ejecutadoEn; }
 }

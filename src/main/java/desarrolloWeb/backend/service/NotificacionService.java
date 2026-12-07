@@ -60,6 +60,8 @@ public class NotificacionService {
     private desarrolloWeb.backend.repository.RostroTrabajadorRepository rostroRepository;
     @org.springframework.beans.factory.annotation.Autowired
     private desarrolloWeb.backend.repository.MovimientoBancarioRepository movimientoBancarioRepository;
+    @org.springframework.beans.factory.annotation.Autowired
+    private desarrolloWeb.backend.repository.TrabajadorRepository trabajadorRepository;
 
     public NotificacionService(UsuarioRepository usuarioRepository, FichaService fichaService,
                                DocumentoRepository documentoRepository, AusenciaRepository ausenciaRepository,
@@ -101,6 +103,11 @@ public class NotificacionService {
         }
 
         if (en(rol, Rol.ADMIN, Rol.RRHH)) {
+            long contratosPorVencer = trabajadorRepository.findByEstadoAndFinContratoBetween(
+                    Trabajador.ACTIVO, hoy, hoy.plusDays(DIAS_POR_VENCER)).size();
+            agregar(avisos, "contratos-por-vencer", "alerta", "Contratos por vencer",
+                    "trabajadores con contrato que vence en los próximos " + DIAS_POR_VENCER + " días",
+                    "/personal", (int) contratosPorVencer);
             long vencidos = documentoRepository.findAll().stream()
                     .filter(d -> d.getFechaVencimiento().isBefore(hoy)).count();
             long porVencer = documentoRepository.findAll().stream()

@@ -2,6 +2,8 @@ package desarrolloWeb.backend.security;
 
 import desarrolloWeb.backend.entity.Usuario;
 import desarrolloWeb.backend.repository.UsuarioRepository;
+import desarrolloWeb.backend.repository.TokenRevocadoRepository;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.core.convert.converter.Converter;
 import org.springframework.security.authentication.AbstractAuthenticationToken;
 import org.springframework.security.authentication.CredentialsExpiredException;
@@ -21,6 +23,8 @@ import java.util.List;
 public class ConversorJwt implements Converter<Jwt, AbstractAuthenticationToken> {
 
     private final UsuarioRepository usuarioRepository;
+    @Autowired(required = false)
+    private TokenRevocadoRepository revocados;
 
     public ConversorJwt(UsuarioRepository usuarioRepository) {
         this.usuarioRepository = usuarioRepository;
@@ -28,6 +32,9 @@ public class ConversorJwt implements Converter<Jwt, AbstractAuthenticationToken>
 
     @Override
     public AbstractAuthenticationToken convert(Jwt jwt) {
+        if (revocados != null && jwt.getId() != null && revocados.existsByJti(jwt.getId())) {
+            throw new CredentialsExpiredException("La sesión fue revocada; inicia sesión de nuevo");
+        }
         Usuario usuario = usuarioRepository.findByUsername(jwt.getSubject())
                 .filter(Usuario::isActivo)
                 .orElseThrow(() -> new DisabledException("La cuenta ya no está activa"));

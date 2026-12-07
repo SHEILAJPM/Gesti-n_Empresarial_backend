@@ -101,7 +101,7 @@ public class VacacionesService {
         Periodo porVencer = periodos.stream().filter(p -> p.estado() == EstadoPeriodo.POR_VENCER).findFirst().orElse(null);
         Periodo disponible = periodos.stream().filter(p -> p.estado() == EstadoPeriodo.DISPONIBLE).findFirst().orElse(null);
         if (vencido != null) {
-            alerta = "Venció el plazo (" + vencido.venceEl() + ") con " + (DIAS_POR_PERIODO - vencido.reducidos() - vencido.gozados())
+            alerta = "Venció el plazo (" + vencido.venceEl() + ") con " + (diasPorPeriodo(t) - vencido.reducidos() - vencido.gozados())
                     + " días sin gozar: corresponde indemnización vacacional";
             nivel = "peligro";
         } else if (porVencer != null) {
@@ -176,7 +176,7 @@ public class VacacionesService {
             LocalDate inicio = rangos.get(i)[0];
             reducidos[i] = acuerdos.stream().filter(a -> a.getPeriodoDesde().equals(inicio))
                     .mapToInt(desarrolloWeb.backend.entity.AcuerdoVacacional::getDias).sum();
-            capacidad[i] = DIAS_POR_PERIODO - reducidos[i];
+            capacidad[i] = Math.max(0, diasPorPeriodo(t) - reducidos[i]);
         }
 
         // Cada día de vacaciones (aprobadas o solicitadas) se imputa al periodo más antiguo que tenga días libres
@@ -230,6 +230,11 @@ public class VacacionesService {
                     record, estado, paraVencer, reducidos[i]));
         }
         return lista;
+    }
+
+    public static int diasPorPeriodo(Trabajador trabajador) {
+        return trabajador != null && ("MICROEMPRESA".equals(trabajador.getRegimenLaboral())
+                || "PEQUENA_EMPRESA".equals(trabajador.getRegimenLaboral())) ? 15 : DIAS_POR_PERIODO;
     }
 
     /* Días efectivos del periodo (proyectados al año completo si está en curso). Las faltas solo se cuentan desde que

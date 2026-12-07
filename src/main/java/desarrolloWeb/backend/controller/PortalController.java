@@ -12,6 +12,7 @@ import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
@@ -52,5 +53,11 @@ public class PortalController {
     @GetMapping("/boletas")
     public ResponseEntity<List<MiBoletaResponse>> misBoletas(Authentication autenticacion) {
         return ResponseEntity.ok(portalService.misBoletas(autenticacion.getName()));
+    }
+
+    @PatchMapping("/boletas/{anio}/{mes}/recibida")
+    public ResponseEntity<MiBoletaResponse> confirmarRecepcionBoleta(@PathVariable int anio, @PathVariable int mes,
+                                                                       Authentication autenticacion) {
+        return ResponseEntity.ok(portalService.confirmarRecepcionBoleta(autenticacion.getName(), anio, mes));
     }
 }

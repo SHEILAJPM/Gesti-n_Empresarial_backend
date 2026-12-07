@@ -86,6 +86,47 @@ public class Trabajador {
     @Column(name = "dias_por_semana", nullable = false)
     private Integer diasPorSemana = 5;
 
+    @Column(name = "tipo_documento", length = 15) private String tipoDocumento;
+    @Column(length = 60) private String nacionalidad;
+    @Column(name = "regimen_laboral", length = 20) private String regimenLaboral;
+    @Column(name = "tipo_contrato", length = 30) private String tipoContrato;
+    @Column(name = "fin_contrato") private LocalDate finContrato;
+    @Column(name = "categoria_ocupacional", length = 20) private String categoriaOcupacional;
+    @Column(length = 12) private String cuspp;
+    @Column(name = "tipo_comision_afp", length = 15) private String tipoComisionAfp;
+    @Column(nullable = false) private boolean eps;
+    @Column(nullable = false) private boolean sctr;
+    @Column(length = 20) private String modalidad;
+    @Column(nullable = false) private boolean discapacidad;
+    @Column(name = "tipo_cuenta", length = 20) private String tipoCuenta;
+
+    public String getTipoDocumento() { return tipoDocumento; }
+    public void setTipoDocumento(String v) { tipoDocumento = v; }
+    public String getNacionalidad() { return nacionalidad; }
+    public void setNacionalidad(String v) { nacionalidad = v; }
+    public String getRegimenLaboral() { return regimenLaboral; }
+    public void setRegimenLaboral(String v) { regimenLaboral = v; }
+    public String getTipoContrato() { return tipoContrato; }
+    public void setTipoContrato(String v) { tipoContrato = v; }
+    public LocalDate getFinContrato() { return finContrato; }
+    public void setFinContrato(LocalDate v) { finContrato = v; }
+    public String getCategoriaOcupacional() { return categoriaOcupacional; }
+    public void setCategoriaOcupacional(String v) { categoriaOcupacional = v; }
+    public String getCuspp() { return cuspp; }
+    public void setCuspp(String v) { cuspp = v; }
+    public String getTipoComisionAfp() { return tipoComisionAfp; }
+    public void setTipoComisionAfp(String v) { tipoComisionAfp = v; }
+    public boolean isEps() { return eps; }
+    public void setEps(boolean v) { eps = v; }
+    public boolean isSctr() { return sctr; }
+    public void setSctr(boolean v) { sctr = v; }
+    public String getModalidad() { return modalidad; }
+    public void setModalidad(String v) { modalidad = v; }
+    public boolean isDiscapacidad() { return discapacidad; }
+    public void setDiscapacidad(boolean v) { discapacidad = v; }
+    public String getTipoCuenta() { return tipoCuenta; }
+    public void setTipoCuenta(String v) { tipoCuenta = v; }
+
     public Integer getDiasPorSemana() { return diasPorSemana; }
     public void setDiasPorSemana(Integer diasPorSemana) { this.diasPorSemana = diasPorSemana; }
 

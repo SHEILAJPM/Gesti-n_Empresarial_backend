@@ -41,6 +41,9 @@ public class Producto {
     @Column(name = "stock_minimo", nullable = false, precision = 12, scale = 3)
     private BigDecimal stockMinimo = BigDecimal.ZERO;
 
+    @Column(name = "costo_promedio_unitario", nullable = false, precision = 14, scale = 4)
+    private BigDecimal costoPromedioUnitario = BigDecimal.ZERO;
+
     /* Los servicios no se almacenan */
     /* Código de barras de fábrica (EAN/UPC); null = la etiqueta usa el código interno */
     @Column(name = "codigo_barras", length = 30, unique = true)
@@ -57,6 +60,8 @@ public class Producto {
     public void setStock(BigDecimal stock) { this.stock = stock; }
     public BigDecimal getStockMinimo() { return stockMinimo; }
     public void setStockMinimo(BigDecimal stockMinimo) { this.stockMinimo = stockMinimo; }
+    public BigDecimal getCostoPromedioUnitario() { return costoPromedioUnitario; }
+    public void setCostoPromedioUnitario(BigDecimal costoPromedioUnitario) { this.costoPromedioUnitario = costoPromedioUnitario; }
 
     public Long getId() { return id; }
     public void setId(Long id) { this.id = id; }

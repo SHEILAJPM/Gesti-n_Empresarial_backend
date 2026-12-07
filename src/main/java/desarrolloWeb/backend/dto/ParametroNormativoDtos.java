@@ -29,17 +29,6 @@ public final class ParametroNormativoDtos {
             LocalDateTime actualizadoEn) {
     }
 
-    public record ActualizarParametroRequest(
-            @NotBlank(message = "El valor del parámetro es obligatorio")
-            @Size(max = 100, message = "El valor no puede superar 100 caracteres")
-            String valor,
-            LocalDate vigenteDesde,
-            LocalDate vigenteHasta,
-            @Size(max = 250, message = "La fuente normativa no puede superar 250 caracteres")
-            String fuenteNormativa,
-            Boolean activo) {
-    }
-
     public record CrearParametroRequest(
             @NotBlank(message = "El código es obligatorio")
             @Size(max = 60, message = "El código no puede superar 60 caracteres")

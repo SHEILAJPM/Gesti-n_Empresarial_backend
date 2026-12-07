@@ -55,7 +55,7 @@ class AlistamientoTest {
         producto("SIL-01", null);
         clienteRepository.save(new Cliente("10203040", "Carlos Mendoza", TipoDocumento.DNI));
         mvc.perform(post("/api/inventario/movimientos").with(httpBasic("admin", "Admin123")).contentType(MediaType.APPLICATION_JSON)
-                .content("{\"operacion\":\"ENTRADA\",\"motivo\":\"SALDO_INICIAL\",\"lineas\":[{\"productoId\":" + papel.getId() + ",\"cantidad\":10}]}"));
+                .content("{\"operacion\":\"ENTRADA\",\"motivo\":\"SALDO_INICIAL\",\"lineas\":[{\"productoId\":" + papel.getId() + ",\"cantidad\":10,\"costoUnitario\":8.50}]}"));
         String r = mvc.perform(post("/api/ventas").with(httpBasic("admin", "Admin123")).contentType(MediaType.APPLICATION_JSON)
                         .content("{\"documentoCliente\":\"10203040\",\"numeroComprobante\":\"B001-700\",\"fecha\":\""
                                 + LocalDate.now(PortalService.ZONA) + "\",\"items\":[{\"productoId\":" + papel.getId()

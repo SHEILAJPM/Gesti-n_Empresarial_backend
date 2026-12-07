@@ -10,12 +10,15 @@ import desarrolloWeb.backend.entity.Cobro;
 import desarrolloWeb.backend.entity.MovimientoBancario;
 import desarrolloWeb.backend.entity.MovimientoBancario.Tipo;
 import desarrolloWeb.backend.entity.Pago;
+import desarrolloWeb.backend.evento.EventosContables.ConciliacionContabilizableEvent;
 import desarrolloWeb.backend.exception.RecursoNoEncontradoException;
 import desarrolloWeb.backend.exception.ReglaNegocioException;
 import desarrolloWeb.backend.repository.CobroRepository;
 import desarrolloWeb.backend.repository.MovimientoBancarioRepository;
 import desarrolloWeb.backend.repository.PagoRepository;
 import org.springframework.stereotype.Service;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
@@ -42,6 +45,8 @@ public class ConciliacionService {
     private final MovimientoBancarioRepository movimientoRepository;
     private final PagoRepository pagoRepository;
     private final CobroRepository cobroRepository;
+    @Autowired(required = false)
+    private ApplicationEventPublisher eventPublisher;
 
     public ConciliacionService(MovimientoBancarioRepository movimientoRepository, PagoRepository pagoRepository,
                                CobroRepository cobroRepository) {
@@ -129,6 +134,11 @@ public class ConciliacionService {
                 throw new IllegalArgumentException("Explica qué es este movimiento (p. ej. comisión bancaria, ITF)");
             }
             m.conciliar(Tipo.MANUAL, null, datos.nota().trim(), usuario, ahora());
+            if (eventPublisher != null) {
+                String subtipo = m.getMonto().signum() >= 0 ? "ABONO_MANUAL" : "CARGO_MANUAL";
+                eventPublisher.publishEvent(new ConciliacionContabilizableEvent(m.getId(), subtipo, m.getFecha(),
+                        m.getMonto(), m.getDescripcion(), m.getReferencia(), null, usuario));
+            }
         } else {
             if (datos.objetoId() == null) {
                 throw new IllegalArgumentException("Elige el pago o el cobro");

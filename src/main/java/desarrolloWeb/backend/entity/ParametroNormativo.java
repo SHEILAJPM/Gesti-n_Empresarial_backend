@@ -21,7 +21,7 @@ import java.time.LocalDateTime;
 public class ParametroNormativo {
 
     public enum Categoria {
-        TRIBUTARIO, SIRE, PLE, SEGURIDAD, RETENCION, CONTABILIDAD, DEPRECIACION
+        TRIBUTARIO, LABORAL, SIRE, PLE, SEGURIDAD, RETENCION, CONTABILIDAD, DEPRECIACION
     }
 
     public enum TipoDato {

@@ -64,7 +64,7 @@ class ModulosComercialesTest {
         proveedorRepository.save(new Proveedor("20123456789", "Distribuidora ACME S.A.C.", null));
         // 50 en el almacén principal
         json(post("/api/inventario/movimientos"), "admin", "Admin123",
-                "{\"operacion\":\"ENTRADA\",\"motivo\":\"SALDO_INICIAL\",\"lineas\":[{\"productoId\":" + papel.getId() + ",\"cantidad\":50}]}");
+                "{\"operacion\":\"ENTRADA\",\"motivo\":\"SALDO_INICIAL\",\"lineas\":[{\"productoId\":" + papel.getId() + ",\"cantidad\":50,\"costoUnitario\":8.50}]}");
     }
 
     private String json(MockHttpServletRequestBuilder req, String usuario, String clave, String cuerpo) throws Exception {

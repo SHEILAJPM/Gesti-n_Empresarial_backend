@@ -5,6 +5,9 @@ import jakarta.persistence.Entity;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
+import jakarta.persistence.FetchType;
+import jakarta.persistence.JoinColumn;
+import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
 
 import java.math.BigDecimal;
@@ -48,6 +51,10 @@ public class MovimientoBancario {
     @Column(name = "conciliado_id")
     private Long conciliadoId;
 
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "asiento_id")
+    private Asiento asiento;
+
     @Column(name = "conciliado_por", length = 50)
     private String conciliadoPor;
 
@@ -88,6 +95,8 @@ public class MovimientoBancario {
     public void setImportadoEn(LocalDateTime importadoEn) { this.importadoEn = importadoEn; }
     public Tipo getConciliadoTipo() { return conciliadoTipo; }
     public Long getConciliadoId() { return conciliadoId; }
+    public Asiento getAsiento() { return asiento; }
+    public void setAsiento(Asiento asiento) { this.asiento = asiento; }
     public String getConciliadoPor() { return conciliadoPor; }
     public LocalDateTime getConciliadoEn() { return conciliadoEn; }
     public String getNota() { return nota; }

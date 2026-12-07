@@ -231,7 +231,8 @@ public class ExportacionSunatService {
         if (planilla.getEstado() != EstadoPlanilla.APROBADA) {
             throw new ReglaNegocioException("Solo se exporta al PLAME una planilla aprobada por Contabilidad");
         }
-        CalculadoraPlanilla.Parametros par = parametros.vigentes();
+        CalculadoraPlanilla.Parametros par = parametros.vigentes(
+                java.time.YearMonth.of(planilla.getAnio(), planilla.getMes()).atEndOfMonth());
         List<String> rem = new ArrayList<>();
         List<String> jor = new ArrayList<>();
         List<String> snl = new ArrayList<>();
@@ -267,8 +268,8 @@ public class ExportacionSunatService {
             } else {
                 // Se separa el descuento AFP en aporte, prima de seguro y comisión (la comisión cierra la suma)
                 BigDecimal bruto = d.getRemuneracionBruta();
-                BigDecimal aporte = bruto.multiply(CalculadoraPlanilla.APORTE_AFP).setScale(2, RoundingMode.HALF_UP);
-                BigDecimal prima = bruto.min(par.rma()).multiply(CalculadoraPlanilla.PRIMA_SEGURO_AFP).setScale(2, RoundingMode.HALF_UP);
+                BigDecimal aporte = bruto.multiply(par.aporteAfp()).setScale(2, RoundingMode.HALF_UP);
+                BigDecimal prima = bruto.min(par.rma()).multiply(par.primaAfp()).setScale(2, RoundingMode.HALF_UP);
                 BigDecimal comision = d.getDescuentoPension().subtract(aporte).subtract(prima).max(BigDecimal.ZERO);
                 rem.add(linea(tipoDoc, doc, APORTE_AFP, monto(aporte), monto(aporte)));
                 rem.add(linea(tipoDoc, doc, PRIMA_SEGURO_AFP, monto(prima), monto(prima)));

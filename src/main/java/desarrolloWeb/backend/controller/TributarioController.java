@@ -2,7 +2,6 @@ package desarrolloWeb.backend.controller;
 
 import desarrolloWeb.backend.dto.ActualizarTasaRequest;
 import desarrolloWeb.backend.dto.ConfiguracionResponse;
-import desarrolloWeb.backend.dto.ParametroNormativoDtos.ActualizarParametroRequest;
 import desarrolloWeb.backend.dto.ParametroNormativoDtos.CrearParametroRequest;
 import desarrolloWeb.backend.dto.ParametroNormativoDtos.ParametroResponse;
 import desarrolloWeb.backend.dto.ResumenTributario;
@@ -83,9 +82,4 @@ public class TributarioController {
                 .body(parametroService.crear(request, UsuarioActual.nombre()));
     }
 
-    @PutMapping("/parametros/{id}")
-    public ResponseEntity<ParametroResponse> actualizarParametro(@PathVariable Long id,
-                                                                 @Valid @RequestBody ActualizarParametroRequest request) {
-        return ResponseEntity.ok(parametroService.actualizar(id, request, UsuarioActual.nombre()));
-    }
 }

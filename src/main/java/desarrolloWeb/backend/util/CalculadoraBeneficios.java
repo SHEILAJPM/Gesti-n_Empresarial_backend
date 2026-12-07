@@ -66,6 +66,13 @@ public final class CalculadoraBeneficios {
         return sueldo.multiply(BigDecimal.valueOf(Math.min(6, meses))).divide(BigDecimal.valueOf(6), 2, RoundingMode.HALF_UP);
     }
 
+    /** Beneficio legal según inscripción del trabajador en el régimen laboral MYPE. */
+    public static BigDecimal gratificacion(BigDecimal sueldo, int meses, String regimenLaboral) {
+        BigDecimal factor = "MICROEMPRESA".equals(regimenLaboral) ? BigDecimal.ZERO
+                : "PEQUENA_EMPRESA".equals(regimenLaboral) ? new BigDecimal("0.5") : BigDecimal.ONE;
+        return gratificacion(sueldo, meses).multiply(factor).setScale(2, RoundingMode.HALF_UP);
+    }
+
     public static BigDecimal bonificacion(BigDecimal gratificacion) {
         return gratificacion.multiply(BONIFICACION_EXTRAORDINARIA).setScale(2, RoundingMode.HALF_UP);
     }
@@ -73,6 +80,12 @@ public final class CalculadoraBeneficios {
     /* Remuneración computable de la CTS: sueldo + 1/6 de la gratificación */
     public static BigDecimal remuneracionCts(BigDecimal sueldo, BigDecimal gratificacion) {
         return sueldo.add(gratificacion.divide(BigDecimal.valueOf(6), 2, RoundingMode.HALF_UP));
+    }
+
+    public static BigDecimal cts(BigDecimal montoGeneral, String regimenLaboral) {
+        BigDecimal factor = "MICROEMPRESA".equals(regimenLaboral) ? BigDecimal.ZERO
+                : "PEQUENA_EMPRESA".equals(regimenLaboral) ? new BigDecimal("0.5") : BigDecimal.ONE;
+        return montoGeneral.multiply(factor).setScale(2, RoundingMode.HALF_UP);
     }
 
     /* 1/12 por mes y 1/360 por día de una remuneración (CTS y vacaciones truncas) */

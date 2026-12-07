@@ -13,6 +13,7 @@ import desarrolloWeb.backend.entity.TipoNota;
 import desarrolloWeb.backend.entity.TipoSerie;
 import desarrolloWeb.backend.entity.Venta;
 import desarrolloWeb.backend.entity.VentaItem;
+import desarrolloWeb.backend.evento.EventosContables.NotaContabilizableEvent;
 import desarrolloWeb.backend.exception.RecursoNoEncontradoException;
 import desarrolloWeb.backend.exception.ReglaNegocioException;
 import desarrolloWeb.backend.repository.NotaRepository;
@@ -22,6 +23,8 @@ import desarrolloWeb.backend.util.MontoEnLetras;
 import desarrolloWeb.backend.util.MotivoNota;
 import desarrolloWeb.backend.util.UnidadMedida;
 import org.springframework.stereotype.Service;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
@@ -49,6 +52,8 @@ public class NotaService {
     private final CorrelativoService correlativoService;
     private final CalculadoraTributaria calculadora = new CalculadoraTributaria();
     private final Clock reloj = Clock.system(PortalService.ZONA);
+    @Autowired(required = false)
+    private ApplicationEventPublisher eventPublisher;
 
     public NotaService(NotaRepository notaRepository, VentaRepository ventaRepository,
                        FacturacionService facturacionService, InventarioService inventarioService,
@@ -127,6 +132,10 @@ public class NotaService {
             inventarioService.devolverItems(venta, productosDevueltos(venta, datos.items()), guardada.getNumero());
         }
         facturacionService.emitir(guardada);
+        if (eventPublisher != null) eventPublisher.publishEvent(new NotaContabilizableEvent(guardada.getId(),
+                guardada.getTipo(), guardada.getNumero(), venta.getNumeroComprobante(), guardada.getFecha(),
+                guardada.getMontoSinIgv(), guardada.getIgv(), guardada.getMontoTotal(),
+                venta.getCliente().getDocumento(), usuario));
         return toResponse(guardada, true);
     }
 

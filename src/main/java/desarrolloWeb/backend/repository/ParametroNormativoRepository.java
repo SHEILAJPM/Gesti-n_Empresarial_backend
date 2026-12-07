@@ -23,5 +23,7 @@ public interface ParametroNormativoRepository extends JpaRepository<ParametroNor
 
     Optional<ParametroNormativo> findByCodigoAndVigenteDesde(String codigo, LocalDate vigenteDesde);
 
+    List<ParametroNormativo> findAllByCodigoOrderByVigenteDesdeAsc(String codigo);
+
     List<ParametroNormativo> findAllByOrderByCategoriaAscCodigoAscVigenteDesdeDesc();
 }

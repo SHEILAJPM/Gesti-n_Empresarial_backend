@@ -1,11 +1,15 @@
 package desarrolloWeb.backend.security;
 
 import desarrolloWeb.backend.exception.DemasiadosIntentosException;
+import desarrolloWeb.backend.entity.IntentoLogin;
+import desarrolloWeb.backend.repository.IntentoLoginRepository;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Clock;
 import java.time.Duration;
-import java.time.Instant;
+import java.time.LocalDateTime;
 import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
@@ -18,42 +22,76 @@ public class LimiteIntentosLogin {
     static final int MAXIMO_FALLOS = 5;
     static final Duration BLOQUEO = Duration.ofMinutes(15);
 
-    private record Registro(int fallos, Instant bloqueadoHasta) {
-    }
-
-    private final Map<String, Registro> registros = new ConcurrentHashMap<>();
+    private final Map<String, IntentoLogin> memoriaAislada = new ConcurrentHashMap<>();
+    private final IntentoLoginRepository repository;
     private final Clock reloj;
 
+    @Autowired
+    public LimiteIntentosLogin(IntentoLoginRepository repository) {
+        this(repository, Clock.systemUTC());
+    }
+
     public LimiteIntentosLogin() {
-        this(Clock.systemUTC());
+        this(null, Clock.systemUTC());
     }
 
     LimiteIntentosLogin(Clock reloj) {
+        this(null, reloj);
+    }
+
+    private LimiteIntentosLogin(IntentoLoginRepository repository, Clock reloj) {
+        this.repository = repository;
         this.reloj = reloj;
     }
 
+    @Transactional
     public void verificar(String usuario, String ip) {
-        Registro r = registros.get(clave(usuario, ip));
-        if (r != null && r.bloqueadoHasta() != null) {
-            Duration resta = Duration.between(Instant.now(reloj), r.bloqueadoHasta());
+        String clave = clave(usuario, ip);
+        IntentoLogin r = obtener(clave);
+        if (r != null && r.getBloqueadoHasta() != null) {
+            Duration resta = Duration.between(LocalDateTime.now(reloj), r.getBloqueadoHasta());
             if (!resta.isNegative()) {
                 long minutos = Math.max(1, (resta.toSeconds() + 59) / 60);
                 throw new DemasiadosIntentosException("Demasiados intentos fallidos. Vuelve a intentarlo en "
                         + minutos + (minutos == 1 ? " minuto." : " minutos."));
             }
-            registros.remove(clave(usuario, ip));
+            eliminar(clave);
         }
     }
 
+    @Transactional
     public void fallo(String usuario, String ip) {
-        registros.compute(clave(usuario, ip), (k, r) -> {
-            int fallos = (r == null ? 0 : r.fallos()) + 1;
-            return new Registro(fallos, fallos >= MAXIMO_FALLOS ? Instant.now(reloj).plus(BLOQUEO) : null);
-        });
+        String clave = clave(usuario, ip);
+        IntentoLogin r = obtener(clave);
+        if (r == null) {
+            r = new IntentoLogin();
+            r.setClave(clave);
+            r.setFallos(0);
+        }
+        int fallos = r.getFallos() + 1;
+        r.setFallos(fallos);
+        r.setBloqueadoHasta(fallos >= MAXIMO_FALLOS ? LocalDateTime.now(reloj).plus(BLOQUEO) : null);
+        r.setActualizadoEn(LocalDateTime.now(reloj));
+        guardar(r);
     }
 
+    @Transactional
     public void exito(String usuario, String ip) {
-        registros.remove(clave(usuario, ip));
+        eliminar(clave(usuario, ip));
+    }
+
+    private IntentoLogin obtener(String clave) {
+        return repository == null ? memoriaAislada.get(clave) : repository.findById(clave).orElse(null);
+    }
+
+    private void guardar(IntentoLogin intento) {
+        if (repository == null) memoriaAislada.put(intento.getClave(), intento);
+        else repository.save(intento);
+    }
+
+    private void eliminar(String clave) {
+        if (repository == null) memoriaAislada.remove(clave);
+        else repository.deleteById(clave);
     }
 
     private static String clave(String usuario, String ip) {

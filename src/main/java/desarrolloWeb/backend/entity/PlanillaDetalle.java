@@ -14,6 +14,7 @@ import jakarta.persistence.Table;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -51,6 +52,9 @@ public class PlanillaDetalle {
     @Column(name = "sueldo_base", nullable = false, precision = 12, scale = 2)
     private BigDecimal sueldoBase;
 
+    @Column(name = "asignacion_familiar", nullable = false, precision = 12, scale = 2)
+    private BigDecimal asignacionFamiliar = BigDecimal.ZERO;
+
     @Column(name = "dias_laborados", nullable = false)
     private Integer diasLaborados;
 
@@ -82,6 +86,12 @@ public class PlanillaDetalle {
     // Pago creado al aprobar la planilla
     @Column(name = "pago_id")
     private Long pagoId;
+
+    @Column(name = "boleta_recibida_en")
+    private LocalDateTime boletaRecibidaEn;
+
+    @Column(name = "boleta_recibida_por", length = 50)
+    private String boletaRecibidaPor;
 
     // Asistencia del mes (solo si la planilla descuenta asistencia)
     @Column(nullable = false)
@@ -226,6 +236,9 @@ public class PlanillaDetalle {
         this.sueldoBase = sueldoBase;
     }
 
+    public BigDecimal getAsignacionFamiliar() { return asignacionFamiliar; }
+    public void setAsignacionFamiliar(BigDecimal asignacionFamiliar) { this.asignacionFamiliar = asignacionFamiliar; }
+
     public Integer getDiasLaborados() {
         return diasLaborados;
     }
@@ -297,6 +310,11 @@ public class PlanillaDetalle {
     public void setPagoId(Long pagoId) {
         this.pagoId = pagoId;
     }
+
+    public LocalDateTime getBoletaRecibidaEn() { return boletaRecibidaEn; }
+    public void setBoletaRecibidaEn(LocalDateTime value) { boletaRecibidaEn = value; }
+    public String getBoletaRecibidaPor() { return boletaRecibidaPor; }
+    public void setBoletaRecibidaPor(String value) { boletaRecibidaPor = value; }
 
     public BigDecimal getRentaQuinta() {
         return rentaQuinta;

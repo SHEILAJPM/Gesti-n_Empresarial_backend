@@ -51,7 +51,8 @@ public final class InventarioDtos {
     public record Movimiento(Long id, LocalDateTime fecha, Tipo tipo, Motivo motivo, String motivoTexto,
                              BigDecimal cantidad, BigDecimal saldo, String referencia, String observacion,
                              String registradoPor, Long ventaId, Long compraId, Long productoId, String producto,
-                             Long almacenId, String almacen, BigDecimal saldoAlmacen) {
+                             Long almacenId, String almacen, BigDecimal saldoAlmacen,
+                             BigDecimal costoUnitario, BigDecimal costoTotal) {
     }
 
     public record Kardex(ProductoStock producto, BigDecimal entradas, BigDecimal salidas,
@@ -64,7 +65,11 @@ public final class InventarioDtos {
             @NotNull(message = "Indica la cantidad")
             @DecimalMin(value = "0", message = "La cantidad no puede ser negativa")
             @Digits(integer = 9, fraction = 3, message = "La cantidad admite hasta 9 enteros y 3 decimales")
-            BigDecimal cantidad) {
+            BigDecimal cantidad,
+            @jakarta.validation.constraints.DecimalMin(value = "0.0001", message = "El costo unitario debe ser mayor a cero")
+            @Digits(integer = 10, fraction = 4, message = "El costo admite hasta 10 enteros y 4 decimales")
+            BigDecimal costoUnitario) {
+        public Linea(Long productoId, BigDecimal cantidad) { this(productoId, cantidad, null); }
     }
 
     public record MovimientoRequest(

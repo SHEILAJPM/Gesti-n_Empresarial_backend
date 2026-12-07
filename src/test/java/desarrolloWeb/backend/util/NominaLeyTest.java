@@ -25,6 +25,12 @@ class NominaLeyTest {
     }
 
     @Test
+    void descuentoPorFaltaRespetaLaJornadaSemanal() {
+        assertThat(CalculadoraPlanilla.descuentoFaltas(SUELDO, 1, 5)).isEqualByComparingTo("72.00");
+        assertThat(CalculadoraPlanilla.descuentoFaltas(SUELDO, 1, 6)).isEqualByComparingTo("70.00");
+    }
+
+    @Test
     @DisplayName("Sobretiempo: 25 % las 2 primeras horas del día y 35 % las siguientes")
     void sobretiempo() {
         // valor hora = 1800 / 240 = 7.50 → 25 %: 9.375 · 35 %: 10.125
@@ -77,6 +83,14 @@ class NominaLeyTest {
         BigDecimal grati = CalculadoraBeneficios.gratificacion(SUELDO, meses);
         assertThat(grati).isEqualByComparingTo("900.00");
         assertThat(CalculadoraBeneficios.bonificacion(grati)).isEqualByComparingTo("81.00");
+    }
+
+    @Test
+    void beneficiosMypeAplicanLosFactoresDelRegimenLaboral() {
+        assertThat(CalculadoraBeneficios.gratificacion(SUELDO, 6, "MICROEMPRESA")).isEqualByComparingTo("0.00");
+        assertThat(CalculadoraBeneficios.gratificacion(SUELDO, 6, "PEQUENA_EMPRESA")).isEqualByComparingTo("900.00");
+        assertThat(CalculadoraBeneficios.cts(new BigDecimal("900.00"), "MICROEMPRESA")).isEqualByComparingTo("0.00");
+        assertThat(CalculadoraBeneficios.cts(new BigDecimal("900.00"), "PEQUENA_EMPRESA")).isEqualByComparingTo("450.00");
     }
 
     @Test

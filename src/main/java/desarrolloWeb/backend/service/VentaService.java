@@ -16,6 +16,7 @@ import desarrolloWeb.backend.entity.TipoSerie;
 import desarrolloWeb.backend.entity.Venta;
 import desarrolloWeb.backend.entity.VentaCuota;
 import desarrolloWeb.backend.entity.VentaItem;
+import desarrolloWeb.backend.evento.EventosContables.VentaContabilizableEvent;
 import desarrolloWeb.backend.repository.ProductoRepository;
 import desarrolloWeb.backend.util.UnidadMedida;
 import desarrolloWeb.backend.util.MontoEnLetras;
@@ -28,6 +29,8 @@ import desarrolloWeb.backend.repository.VentaRepository;
 import desarrolloWeb.backend.util.CalculadoraTributaria;
 import desarrolloWeb.backend.util.ValidadorDocumento;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -51,6 +54,8 @@ public class VentaService {
     private final IdempotenciaService idempotenciaService;
     private final CalculadoraTributaria calculadora = new CalculadoraTributaria();
     private final ValidadorDocumento validador = new ValidadorDocumento();
+    @Autowired(required = false)
+    private ApplicationEventPublisher eventPublisher;
 
     public VentaService(VentaRepository ventaRepository,
                         ClienteRepository clienteRepository,
@@ -145,6 +150,7 @@ public class VentaService {
         inventarioService.registrarVenta(guardada);
         // Se envía como comprobante electrónico; si el proveedor falla, la venta queda registrada con estado ERROR
         facturacionService.emitir(guardada);
+        publicarEvento(guardada, false);
         return toResponse(guardada, true);
     }
 
@@ -286,7 +292,15 @@ public class VentaService {
         inventarioService.devolverVenta(venta, MovimientoStock.Motivo.ANULACION_VENTA, venta.getNumeroComprobante() + " anulada");
         // Si SUNAT ya aceptó el comprobante, se envía la baja; si falla queda en ERROR y se reintenta
         facturacionService.anular(venta, "Anulación de la operación");
+        publicarEvento(venta, true);
         return toResponse(venta);
+    }
+
+    private void publicarEvento(Venta venta, boolean esAnulacion) {
+        if (eventPublisher == null) return;
+        eventPublisher.publishEvent(new VentaContabilizableEvent(venta.getId(), venta.getNumeroComprobante(),
+                venta.getFecha(), venta.getTipoComprobante(), venta.getMontoSinIgv(), venta.getIgv(),
+                venta.getMontoTotal(), venta.getCliente().getDocumento(), UsuarioActual.nombre(), esAnulacion));
     }
 
     /* Reintenta la comunicación de baja de una venta anulada cuyo comprobante sí fue aceptado */

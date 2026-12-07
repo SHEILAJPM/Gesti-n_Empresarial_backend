@@ -85,7 +85,7 @@ class InventarioServiceTest {
 
     private List<Movimiento> mover(Operacion operacion, Motivo motivo, Producto p, String cantidad) {
         return inventario.registrar(new MovimientoRequest(operacion, motivo, null, null, "Prueba",
-                List.of(new Linea(p.getId(), new BigDecimal(cantidad)))), "almacen1");
+                List.of(new Linea(p.getId(), new BigDecimal(cantidad), new BigDecimal("10.0000")))), "almacen1");
     }
 
     private void ingresar(Producto p, String cantidad) {
@@ -148,6 +148,23 @@ class InventarioServiceTest {
         assertEquals(venta.getId(), salida.ventaId());
         assertEquals(n("5"), kardex.entradas());
         assertEquals(n("2"), kardex.salidas());
+    }
+
+    @Test
+    @DisplayName("mantiene el promedio ponderado móvil y registra el costo de venta en el kardex")
+    void promedioMovilYCostoDeVenta() {
+        ingresar(laptop, "10"); // costo unitario 10.0000
+        inventario.registrar(new MovimientoRequest(Operacion.ENTRADA, Motivo.COMPRA, null, "F001-777", null,
+                List.of(new Linea(laptop.getId(), new BigDecimal("10"), new BigDecimal("15.0000")))), "almacen1");
+        Venta venta = venta(laptop, "4");
+
+        inventario.registrarVenta(venta);
+
+        Producto actualizado = productoRepository.findById(laptop.getId()).orElseThrow();
+        assertEquals(new BigDecimal("12.5000"), actualizado.getCostoPromedioUnitario());
+        Movimiento salida = inventario.kardex(laptop.getId()).movimientos().get(0);
+        assertEquals(new BigDecimal("12.5000"), salida.costoUnitario());
+        assertEquals(new BigDecimal("50.0000"), salida.costoTotal());
     }
 
     @Test
@@ -278,7 +295,8 @@ class InventarioServiceTest {
         assertFalse(antes.ingresada());
 
         List<Movimiento> hechos = inventario.registrar(new MovimientoRequest(Operacion.ENTRADA, Motivo.COMPRA, compra.getId(),
-                null, null, List.of(new Linea(laptop.getId(), new BigDecimal("4")), new Linea(mouse.getId(), new BigDecimal("10")))),
+                null, null, List.of(new Linea(laptop.getId(), new BigDecimal("4"), new BigDecimal("80.0000")),
+                new Linea(mouse.getId(), new BigDecimal("10"), new BigDecimal("5.0000")))),
                 "almacen1");
 
         assertEquals(2, hechos.size());

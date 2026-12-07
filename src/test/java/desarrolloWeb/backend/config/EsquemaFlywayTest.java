@@ -13,6 +13,8 @@ import static org.assertj.core.api.Assertions.assertThat;
         "spring.datasource.url=jdbc:h2:mem:flywaydb;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH;DB_CLOSE_DELAY=-1",
         "spring.flyway.enabled=true",
         "spring.flyway.locations=classpath:db/migration,classpath:db/datos-ejemplo",
+        "spring.sql.init.mode=never",
+        "spring.jpa.defer-datasource-initialization=false",
         "spring.jpa.hibernate.ddl-auto=validate"
 })
 class EsquemaFlywayTest {

@@ -204,8 +204,26 @@ public class PortalService {
                 : pagoRepository.findAllById(idsPago).stream().collect(Collectors.toMap(Pago::getId, Pago::getEstado));
         return detalles.stream()
                 .map(d -> new MiBoletaResponse(d.getPlanilla().getAnio(), d.getPlanilla().getMes(),
-                        d.getPlanilla().getFechaPago(), PlanillaResponse.Detalle.de(d, d.getPagoId() == null ? null : estados.get(d.getPagoId()))))
+                        d.getPlanilla().getFechaPago(), d.getBoletaRecibidaEn(), d.getBoletaRecibidaPor(),
+                        PlanillaResponse.Detalle.de(d, d.getPagoId() == null ? null : estados.get(d.getPagoId()))))
                 .toList();
+    }
+
+    @Transactional
+    public MiBoletaResponse confirmarRecepcionBoleta(String username, int anio, int mes) {
+        Trabajador trabajador = trabajadorDe(usuario(username));
+        var detalle = detalleRepository.findByTrabajadorIdAndPlanilla_AnioAndPlanilla_MesAndPlanilla_Estado(
+                        trabajador.getId(), anio, mes, EstadoPlanilla.APROBADA)
+                .orElseThrow(() -> new RecursoNoEncontradoException("No existe una boleta aprobada para ese periodo"));
+        if (detalle.getBoletaRecibidaEn() == null) {
+            detalle.setBoletaRecibidaEn(LocalDateTime.now(reloj));
+            detalle.setBoletaRecibidaPor(username);
+            detalleRepository.save(detalle);
+        }
+        String estadoPago = detalle.getPagoId() == null ? null : pagoRepository.findById(detalle.getPagoId())
+                .map(Pago::getEstado).orElse(null);
+        return new MiBoletaResponse(anio, mes, detalle.getPlanilla().getFechaPago(), detalle.getBoletaRecibidaEn(),
+                detalle.getBoletaRecibidaPor(), PlanillaResponse.Detalle.de(detalle, estadoPago));
     }
 
     /* La foto de una marcación propia; la de otro trabajador responde como si no existiera */

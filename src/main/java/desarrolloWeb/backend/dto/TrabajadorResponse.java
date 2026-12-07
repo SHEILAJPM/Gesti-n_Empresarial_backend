@@ -28,12 +28,28 @@ public record TrabajadorResponse(
         LocalTime horaEntrada,
         LocalTime horaSalida,
         Long sedeId,
-        Integer diasPorSemana) {
+        Integer diasPorSemana,
+        String tipoDocumento,
+        String nacionalidad,
+        String regimenLaboral,
+        String tipoContrato,
+        LocalDate finContrato,
+        String categoriaOcupacional,
+        String cuspp,
+        String tipoComisionAfp,
+        boolean eps,
+        boolean sctr,
+        String modalidad,
+        boolean discapacidad,
+        String tipoCuenta) {
 
     public static TrabajadorResponse de(Trabajador t) {
         return new TrabajadorResponse(t.getId(), t.getNombres(), t.getDocumentoIdentidad(), t.getCargo(), t.getArea(),
                 t.getEstado(), t.getFechaNacimiento(), t.getTelefono(), t.getCorreo(), t.getDireccion(),
                 t.getFechaIngreso(), t.getSueldo(), t.getSistemaPension(), t.getAfp(), t.getBanco(),
-                t.getNumeroCuenta(), t.getFechaCese(), t.getMotivoCese(), t.getHoraEntrada(), t.getHoraSalida(), t.getSedeId(), t.getDiasPorSemana());
+                t.getNumeroCuenta(), t.getFechaCese(), t.getMotivoCese(), t.getHoraEntrada(), t.getHoraSalida(),
+                t.getSedeId(), t.getDiasPorSemana(), t.getTipoDocumento(), t.getNacionalidad(), t.getRegimenLaboral(),
+                t.getTipoContrato(), t.getFinContrato(), t.getCategoriaOcupacional(), t.getCuspp(),
+                t.getTipoComisionAfp(), t.isEps(), t.isSctr(), t.getModalidad(), t.isDiscapacidad(), t.getTipoCuenta());
     }
 }

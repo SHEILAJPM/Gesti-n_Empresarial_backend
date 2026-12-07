@@ -16,6 +16,10 @@ import org.springframework.security.config.annotation.web.configuration.EnableWe
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.util.matcher.RequestMatcher;
+import org.springframework.core.env.Environment;
+import org.springframework.core.env.Profiles;
+import org.springframework.security.web.header.writers.ReferrerPolicyHeaderWriter;
 import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.CorsConfigurationSource;
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
@@ -37,9 +41,15 @@ public class SecurityConfig {
     public CorsConfigurationSource corsConfigurationSource(
             @Value("${cors.origenes:http://localhost:4200}") List<String> origenes) {
         CorsConfiguration configuracion = new CorsConfiguration();
-        configuracion.setAllowedOriginPatterns(origenes.stream().map(String::trim).filter(o -> !o.isEmpty()).toList());
+        List<String> permitidos = origenes.stream().map(String::trim).filter(o -> !o.isEmpty()).toList();
+        if (permitidos.stream().anyMatch(o -> o.equals("*") || o.contains("*"))) {
+            throw new IllegalStateException("CORS_ORIGENES debe listar orígenes exactos; no se permite wildcard");
+        }
+        configuracion.setAllowedOrigins(permitidos);
         configuracion.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
         configuracion.setAllowedHeaders(List.of("Authorization", "Content-Type", "X-Requested-With", "Idempotency-Key"));
+        configuracion.setAllowCredentials(false);
+        configuracion.setMaxAge(3600L);
 
         UrlBasedCorsConfigurationSource fuente = new UrlBasedCorsConfigurationSource();
         fuente.registerCorsConfiguration("/**", configuracion);
@@ -60,7 +70,11 @@ public class SecurityConfig {
             HttpSecurity http,
             RestAuthenticationEntryPoint authenticationEntryPoint,
             RestAccessDeniedHandler accessDeniedHandler,
-            ConversorJwt conversorJwt) throws Exception {
+            ConversorJwt conversorJwt,
+            Environment environment) throws Exception {
+
+        RequestMatcher consolaLocal = request -> environment.acceptsProfiles(Profiles.of("local"))
+                && (request.getServletPath().equals("/h2-console") || request.getServletPath().startsWith("/h2-console/"));
 
         http
             .csrf(csrf -> csrf.disable())
@@ -70,14 +84,19 @@ public class SecurityConfig {
                 .jwt(jwt -> jwt.jwtAuthenticationConverter(conversorJwt))
                 .authenticationEntryPoint(authenticationEntryPoint))
 
-            .headers(headers -> headers.frameOptions(frame -> frame.sameOrigin()))
+            .headers(headers -> headers
+                .frameOptions(frame -> frame.sameOrigin())
+                .contentTypeOptions(org.springframework.security.config.Customizer.withDefaults())
+                .httpStrictTransportSecurity(hsts -> hsts.includeSubDomains(true).maxAgeInSeconds(31_536_000))
+                .referrerPolicy(referrer -> referrer.policy(ReferrerPolicyHeaderWriter.ReferrerPolicy.STRICT_ORIGIN_WHEN_CROSS_ORIGIN))
+                .contentSecurityPolicy(csp -> csp.policyDirectives("default-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'self'")))
 
             .authorizeHttpRequests(auth -> auth
 
                 .requestMatchers(HttpMethod.OPTIONS, "/**")
                     .permitAll()
 
-                .requestMatchers("/h2-console", "/h2-console/**")
+                .requestMatchers(consolaLocal)
                     .permitAll()
 
                 // Swagger UI: documentación de la API. Ver la página es libre; para probar cada API hace falta el token.
@@ -88,8 +107,24 @@ public class SecurityConfig {
                 .requestMatchers(HttpMethod.POST, "/api/auth/login")
                     .permitAll()
 
-                .requestMatchers("/api/auth/me", "/api/auth/clave")
+                .requestMatchers(HttpMethod.POST, "/api/auth/refresh")
+                    .permitAll()
+
+                .requestMatchers("/api/auth/me", "/api/auth/clave", "/api/auth/logout")
                     .authenticated()
+
+                .requestMatchers("/api/auth/mfa/**")
+                    .hasAnyRole("ADMIN", "CONTABILIDAD")
+
+                // Derechos ARCO: recepción y consulta con código; solo el equipo autorizado tramita solicitudes.
+                .requestMatchers(HttpMethod.POST, "/api/privacidad/arco")
+                    .permitAll()
+                .requestMatchers(HttpMethod.GET, "/api/privacidad/arco/seguimiento/**")
+                    .permitAll()
+                .requestMatchers(HttpMethod.GET, "/api/privacidad/arco")
+                    .hasAnyRole("ADMIN", "RRHH")
+                .requestMatchers(HttpMethod.PATCH, "/api/privacidad/arco/**")
+                    .hasAnyRole("ADMIN", "RRHH")
 
                 // "Olvidé mi contraseña": público; el pedido le llega al administrador
                 .requestMatchers(HttpMethod.POST, "/api/auth/olvide-clave")
@@ -263,6 +298,9 @@ public class SecurityConfig {
                     "/api/pagos", "/api/pagos/**",
                     "/api/conciliacion", "/api/conciliacion/**"
                 ).hasAnyRole("ADMIN", "CONTABILIDAD")
+
+                .requestMatchers("/api/contabilidad", "/api/contabilidad/**")
+                    .hasAnyRole("ADMIN", "CONTABILIDAD")
 
                 .requestMatchers("/api/**")
                     .hasRole("ADMIN")

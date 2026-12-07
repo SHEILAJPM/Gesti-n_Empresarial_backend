@@ -212,6 +212,18 @@ src/main/java/desarrolloWeb/backend/
 ├── service/      Lógica del negocio
 └── util/         Cálculos de planilla e IGV, validación de documentos, XML UBL
 src/main/resources/db/
-├── migration/      Esquema (Flyway V1 a V22)
+├── migration/      Esquema (Flyway V1 a V29; V23 parámetros/SIRE, V24 esquema contable, V25 seguridad/datos personales, V26 integridad contable, V27 eventos contables, V28 costo promedio móvil, V29 expiración de inscripción MFA)
 └── datos-ejemplo/  Datos del perfil local
 ```
+
+Las migraciones V24 a V29 preparan el motor contable, la cola durable de eventos, controles de seguridad y el costo promedio móvil de inventario. El motor permite administrar cuentas, diarios y reglas, registrar/reversar asientos balanceados, cerrar/reabrir periodos y consultar libros y estados financieros desde `/api/contabilidad`. Los eventos sin regla quedan pendientes y pueden reintentarse después de configurar el plan contable. No se cargan imputaciones PCGE por defecto; el negocio debe mantener el plan y las reglas de contabilización.
+
+## Contabilidad y seguridad
+
+- El costo de inventario se determina por promedio móvil. Las entradas deben incluir costo unitario; las salidas toman el promedio vigente y actualizan el kardex. El criterio debe aplicarse consistentemente y revisarse con la política contable de la empresa.
+- Los pagos desde el umbral vigente `SEGURIDAD_MONTO_DOBLE_APROBACION` pasan por aprobación y ejecución de personas distintas. El parámetro inicial de S/ 5 000 proviene de política interna, no de una tasa legal; Administración debe mantenerlo.
+- MFA TOTP está disponible para ADMIN y CONTABILIDAD mediante `/api/auth/mfa/{estado,iniciar,confirmar}`. Después de habilitarlo, el inicio de sesión requiere el código. Configura `JWT_SECRET` con al menos 32 caracteres en producción; la clave de cifrado MFA se deriva de esa configuración. El perfil local habilita la consola H2; los demás perfiles la mantienen desactivada.
+- El acceso y refresh token rotan mediante `/api/auth/refresh`; la API almacena hashes de refresh tokens y revoca la familia al detectar reutilización. El frontend reintenta una petición tras renovar la sesión.
+- CORS admite únicamente orígenes exactos configurados en `CORS_ORIGENES`; se rechazan comodines. La API agrega HSTS, CSP, `X-Content-Type-Options` y `Referrer-Policy`.
+- No se debe interpretar la migración de datos personales como cumplimiento integral de la Ley 29733: están creadas tablas para inventario, flujos transfronterizos, solicitudes ARCO, archivo e historial de claves, pero falta completar sus flujos de servicio, la política de retención por finalidad y el cifrado de datos personales ya persistidos. No registrar información real sensible hasta cerrar esos controles y documentar el proveedor/ubicación de base de datos.
+- SIRE y sus fechas se consultan desde parámetros con vigencia. SUNAT indica que desde junio de 2026 los sujetos obligados a llevar RVIE y RCE deben usar SIRE; la R.S. 000075-2026/SUNAT precisa que desde ese mes los nuevos obligados lo usan desde el período en que adquieren la obligación. Los grupos anteriores tuvieron fechas escalonadas; el negocio debe verificar RUC, régimen y fecha de incorporación con el contador antes de activar un bloqueo general de PLE. Fuentes: [cronograma SIRE SUNAT](https://emprender.sunat.gob.pe/comprobantes-libros/registros-libros-electronicos/sistema-integrado-registros-electronicos-sire) y [R.S. 000075-2026/SUNAT](https://www.sunat.gob.pe/legislacion/superin/2026/000075-2026.pdf).

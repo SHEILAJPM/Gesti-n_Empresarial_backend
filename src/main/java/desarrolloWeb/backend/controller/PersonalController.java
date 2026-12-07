@@ -19,6 +19,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
+import java.util.Map;
 
 @RestController
 @RequestMapping("/api/personal")
@@ -35,6 +36,11 @@ public class PersonalController {
             @RequestParam(required = false) String area,
             @RequestParam(required = false) String estado) {
         return ResponseEntity.ok(personalService.listar(area, estado));
+    }
+
+    @GetMapping("/parametros/rmv")
+    public ResponseEntity<Map<String, java.math.BigDecimal>> rmvVigente() {
+        return ResponseEntity.ok(Map.of("rmv", personalService.rmvVigente()));
     }
 
     @GetMapping("/area/{area}")

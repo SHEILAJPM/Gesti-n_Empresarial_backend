@@ -1,6 +1,5 @@
 package desarrolloWeb.backend.service;
 
-import desarrolloWeb.backend.dto.ParametroNormativoDtos.ActualizarParametroRequest;
 import desarrolloWeb.backend.dto.ParametroNormativoDtos.CrearParametroRequest;
 import desarrolloWeb.backend.dto.ParametroNormativoDtos.ParametroResponse;
 import desarrolloWeb.backend.entity.ParametroNormativo;
@@ -91,32 +90,6 @@ public class ParametroNormativoService {
 
     @PreAuthorize("hasRole('ADMIN')")
     @Transactional
-    public ParametroResponse actualizar(Long id, ActualizarParametroRequest req, String usuario) {
-        ParametroNormativo p = repository.findById(id)
-                .orElseThrow(() -> new RecursoNoEncontradoException("No existe el parámetro normativo " + id));
-        LocalDate desde = req.vigenteDesde() != null ? req.vigenteDesde() : p.getVigenteDesde();
-        LocalDate hasta = req.vigenteHasta();
-        if (hasta != null && hasta.isBefore(desde)) {
-            throw new IllegalArgumentException("La fecha 'vigenteHasta' no puede ser anterior a 'vigenteDesde'");
-        }
-        String valor = req.valor().trim();
-        validarValor(p.getTipoDato(), valor);
-        p.setValor(valor);
-        p.setVigenteDesde(desde);
-        p.setVigenteHasta(hasta);
-        if (req.fuenteNormativa() != null) {
-            p.setFuenteNormativa(req.fuenteNormativa().isBlank() ? null : req.fuenteNormativa().trim());
-        }
-        if (req.activo() != null) {
-            p.setActivo(req.activo());
-        }
-        p.setActualizadoPor(usuario);
-        p.setActualizadoEn(LocalDateTime.now(PortalService.ZONA));
-        return toResponse(p);
-    }
-
-    @PreAuthorize("hasRole('ADMIN')")
-    @Transactional
     public ParametroResponse crear(CrearParametroRequest req, String usuario) {
         String codigo = req.codigo().trim().toUpperCase(Locale.ROOT);
         if (req.vigenteHasta() != null && req.vigenteHasta().isBefore(req.vigenteDesde())) {
@@ -124,6 +97,15 @@ public class ParametroNormativoService {
         }
         if (repository.findByCodigoAndVigenteDesde(codigo, req.vigenteDesde()).isPresent()) {
             throw new ReglaNegocioException("Ya existe el parámetro " + codigo + " desde " + req.vigenteDesde());
+        }
+        List<ParametroNormativo> versiones = repository.findAllByCodigoOrderByVigenteDesdeAsc(codigo);
+        ParametroNormativo anterior = versiones.stream()
+                .filter(v -> v.getVigenteDesde().isBefore(req.vigenteDesde()))
+                .reduce((a, b) -> b).orElse(null);
+        boolean hayVersionPosterior = versiones.stream().anyMatch(v -> v.getVigenteDesde().isAfter(req.vigenteDesde()));
+        if (hayVersionPosterior || (anterior != null && anterior.getVigenteHasta() != null
+                && !anterior.getVigenteHasta().isBefore(req.vigenteDesde()))) {
+            throw new ReglaNegocioException("La nueva fecha se superpone con otra versión o modifica una vigencia histórica");
         }
         String valor = req.valor().trim();
         validarValor(req.tipoDato(), valor);
@@ -141,6 +123,13 @@ public class ParametroNormativoService {
         p.setActivo(true);
         p.setActualizadoPor(usuario);
         p.setActualizadoEn(LocalDateTime.now(PortalService.ZONA));
+        if (anterior != null && (anterior.getVigenteHasta() == null
+                || anterior.getVigenteHasta().isAfter(req.vigenteDesde().minusDays(1)))) {
+            anterior.setVigenteHasta(req.vigenteDesde().minusDays(1));
+            anterior.setActualizadoPor(usuario);
+            anterior.setActualizadoEn(LocalDateTime.now(PortalService.ZONA));
+            repository.save(anterior);
+        }
         return toResponse(repository.save(p));
     }
 

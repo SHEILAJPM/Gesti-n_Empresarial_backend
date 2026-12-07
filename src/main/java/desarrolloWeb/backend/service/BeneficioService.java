@@ -10,6 +10,8 @@ import desarrolloWeb.backend.repository.TrabajadorRepository;
 import desarrolloWeb.backend.util.CalculadoraBeneficios;
 import desarrolloWeb.backend.util.CalculadoraBeneficios.Tiempo;
 import desarrolloWeb.backend.util.CalculadoraPlanilla;
+import desarrolloWeb.backend.config.ParametrosPlanilla;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -54,6 +56,8 @@ public class BeneficioService {
     private final BeneficioPagadoRepository pagadoRepository;
     private final PagoService pagoService;
     private final VacacionesService vacacionesService;
+    @Autowired(required = false) private DerechohabienteService derechohabienteService;
+    @Autowired(required = false) private ParametrosPlanilla parametrosPlanilla;
 
     public BeneficioService(TrabajadorRepository trabajadorRepository, BeneficioPagadoRepository pagadoRepository,
                             PagoService pagoService, VacacionesService vacacionesService) {
@@ -76,10 +80,11 @@ public class BeneficioService {
             if (t.getFechaCese() != null && t.getFechaCese().isBefore(fin)) continue;
             int meses = CalculadoraBeneficios.mesesCompletos(t.getFechaIngreso(), t.getFechaCese(), semestre[0], semestre[1]);
             if (meses == 0) continue;
-            BigDecimal grati = CalculadoraBeneficios.gratificacion(t.getSueldo(), meses);
+            BigDecimal sueldoComputable = sueldoComputable(t, fin);
+            BigDecimal grati = CalculadoraBeneficios.gratificacion(sueldoComputable, meses, t.getRegimenLaboral());
             BigDecimal bono = CalculadoraBeneficios.bonificacion(grati);
-            lineas.add(new Linea(t.getId(), t.getNombres(), t.getDocumentoIdentidad(), t.getArea(), t.getSueldo(), meses, 0,
-                    t.getSueldo(), grati, bono, grati.add(bono), pagados.contains(t.getId())));
+            lineas.add(new Linea(t.getId(), t.getNombres(), t.getDocumentoIdentidad(), t.getArea(), sueldoComputable, meses, 0,
+                    sueldoComputable, grati, bono, grati.add(bono), pagados.contains(t.getId())));
         }
         return resultado("GRATIFICACION", anio, mes, semestre[0].atDay(1), fin, LocalDate.of(anio, mes, 15), lineas);
     }
@@ -108,11 +113,12 @@ public class BeneficioService {
             if (Period.between(t.getFechaIngreso(), periodo[1].plusDays(1)).toTotalMonths() < 1) continue;
             Tiempo tiempo = CalculadoraBeneficios.tiempo(t.getFechaIngreso(), t.getFechaCese(), periodo[0], periodo[1]);
             if (tiempo.vacio()) continue;
-            BigDecimal grati = CalculadoraBeneficios.gratificacion(t.getSueldo(), CalculadoraBeneficios.mesesCompletos(
-                    t.getFechaIngreso(), t.getFechaCese(), semestreGrati[0], semestreGrati[1]));
-            BigDecimal rc = CalculadoraBeneficios.remuneracionCts(t.getSueldo(), grati);
-            BigDecimal monto = CalculadoraBeneficios.porTiempo(rc, tiempo);
-            lineas.add(new Linea(t.getId(), t.getNombres(), t.getDocumentoIdentidad(), t.getArea(), t.getSueldo(),
+            BigDecimal sueldoComputable = sueldoComputable(t, periodo[1]);
+            BigDecimal grati = CalculadoraBeneficios.gratificacion(sueldoComputable, CalculadoraBeneficios.mesesCompletos(
+                    t.getFechaIngreso(), t.getFechaCese(), semestreGrati[0], semestreGrati[1]), t.getRegimenLaboral());
+            BigDecimal rc = CalculadoraBeneficios.remuneracionCts(sueldoComputable, grati);
+            BigDecimal monto = CalculadoraBeneficios.cts(CalculadoraBeneficios.porTiempo(rc, tiempo), t.getRegimenLaboral());
+            lineas.add(new Linea(t.getId(), t.getNombres(), t.getDocumentoIdentidad(), t.getArea(), sueldoComputable,
                     tiempo.meses(), tiempo.dias(), rc, monto, BigDecimal.ZERO.setScale(2), monto, pagados.contains(t.getId())));
         }
         return resultado("CTS", anio, mes, periodo[0], periodo[1], LocalDate.of(anio, mes, 15), lineas);
@@ -139,14 +145,14 @@ public class BeneficioService {
         if (cese.isBefore(t.getFechaIngreso())) {
             throw new ReglaNegocioException("La fecha de cese no puede ser anterior al ingreso (" + t.getFechaIngreso() + ")");
         }
-        BigDecimal sueldo = t.getSueldo();
+        BigDecimal sueldo = sueldoComputable(t, cese);
         BigDecimal diario = sueldo.divide(BigDecimal.valueOf(CalculadoraPlanilla.DIAS_MES), 6, java.math.RoundingMode.HALF_UP);
         List<Concepto> conceptos = new ArrayList<>();
 
         // 1. Vacaciones ganadas y no gozadas (las vencidas, además, con indemnización) y vacaciones truncas
         for (VacacionesService.Periodo p : vacacionesService.resumen(t).periodos()) {
             if (p.desde().isAfter(cese)) continue;
-            int pendientes = VacacionesService.DIAS_POR_PERIODO - p.reducidos() - p.gozados();
+            int pendientes = VacacionesService.diasPorPeriodo(t) - p.reducidos() - p.gozados();
             // El año de servicios no se completó antes del cese: son vacaciones truncas
             VacacionesService.EstadoPeriodo estado = p.derechoDesde().isAfter(cese)
                     ? VacacionesService.EstadoPeriodo.EN_CURSO : p.estado();
@@ -168,6 +174,7 @@ public class BeneficioService {
                     Tiempo tiempo = CalculadoraBeneficios.tiempo(t.getFechaIngreso(), cese, p.desde(), cese);
                     if (tiempo.meses() >= 1) {
                         BigDecimal truncas = CalculadoraBeneficios.porTiempo(sueldo, tiempo)
+                                .multiply(VacacionesService.diasPorPeriodo(t) == 15 ? new BigDecimal("0.5") : BigDecimal.ONE)
                                 .subtract(diario.multiply(BigDecimal.valueOf(p.gozados()))).max(BigDecimal.ZERO);
                         conceptos.add(new Concepto("Vacaciones truncas", tiempo.meses() + " meses y " + tiempo.dias()
                                 + " días: sueldo / 12 por mes y / 360 por día" + (p.gozados() > 0 ? ", menos "
@@ -186,7 +193,7 @@ public class BeneficioService {
         int mesesGrati = semestrePagado ? 0
                 : CalculadoraBeneficios.mesesCompletos(t.getFechaIngreso(), cese, inicioSemestre, mesCese);
         if (mesesGrati > 0) {
-            BigDecimal grati = CalculadoraBeneficios.gratificacion(sueldo, mesesGrati);
+            BigDecimal grati = CalculadoraBeneficios.gratificacion(sueldo, mesesGrati, t.getRegimenLaboral());
             conceptos.add(new Concepto("Gratificación trunca", mesesGrati + " meses completos × sueldo / 6", grati));
             conceptos.add(new Concepto("Bonificación extraordinaria", "9 % de la gratificación (Ley 30334)",
                     CalculadoraBeneficios.bonificacion(grati)));
@@ -203,7 +210,7 @@ public class BeneficioService {
             BigDecimal rc = CalculadoraBeneficios.remuneracionCts(sueldo, CalculadoraBeneficios.gratificacion(sueldo, mesesUltima));
             conceptos.add(new Concepto("CTS trunca", tiempoCts.meses() + " meses y " + tiempoCts.dias()
                     + " días desde el " + inicioCts + " (sueldo + 1/6 de gratificación = " + rc + ")",
-                    CalculadoraBeneficios.porTiempo(rc, tiempoCts)));
+                    CalculadoraBeneficios.cts(CalculadoraBeneficios.porTiempo(rc, tiempoCts), t.getRegimenLaboral())));
         }
 
         BigDecimal total = conceptos.stream().map(Concepto::monto).reduce(BigDecimal.ZERO, BigDecimal::add);
@@ -306,6 +313,13 @@ public class BeneficioService {
     private Trabajador trabajador(Long id) {
         return trabajadorRepository.findById(id)
                 .orElseThrow(() -> new RecursoNoEncontradoException("No existe el trabajador " + id));
+    }
+
+    private BigDecimal sueldoComputable(Trabajador trabajador, LocalDate fecha) {
+        if (trabajador == null) return BigDecimal.ZERO;
+        if (derechohabienteService == null || parametrosPlanilla == null) return trabajador.getSueldo();
+        var parametros = parametrosPlanilla.vigentes(fecha);
+        return trabajador.getSueldo().add(derechohabienteService.asignacionFamiliar(trabajador.getId(), fecha, parametros));
     }
 
     private static BigDecimal dinero(BigDecimal v) {

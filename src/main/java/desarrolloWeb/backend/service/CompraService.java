@@ -4,12 +4,15 @@ import desarrolloWeb.backend.dto.CompraRequest;
 import desarrolloWeb.backend.dto.CompraResponse;
 import desarrolloWeb.backend.entity.Compra;
 import desarrolloWeb.backend.entity.Proveedor;
+import desarrolloWeb.backend.evento.EventosContables.CompraContabilizableEvent;
 import desarrolloWeb.backend.exception.RecursoNoEncontradoException;
 import desarrolloWeb.backend.exception.ReglaNegocioException;
 import desarrolloWeb.backend.repository.CompraRepository;
 import desarrolloWeb.backend.repository.MovimientoStockRepository;
 import desarrolloWeb.backend.util.CalculadoraTributaria;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -28,6 +31,8 @@ public class CompraService {
     private final ConfiguracionTributariaService configuracionService;
     private final MovimientoStockRepository movimientoStockRepository;
     private final CalculadoraTributaria calculadora = new CalculadoraTributaria();
+    @Autowired(required = false)
+    private ApplicationEventPublisher eventPublisher;
 
     public CompraService(CompraRepository compraRepository,
                          ProveedorService proveedorService,
@@ -75,6 +80,10 @@ public class CompraService {
 
         pagoService.registrarProveedor(request.ruc(), "Compra " + request.numeroComprobante(),
                 guardada.getMontoTotal(), request.fecha());
+
+        if (eventPublisher != null) eventPublisher.publishEvent(new CompraContabilizableEvent(guardada.getId(),
+                guardada.getNumeroComprobante(), guardada.getFecha(), guardada.getMontoSinIgv(), guardada.getIgv(),
+                guardada.getMontoTotal(), guardada.getProveedor().getRuc(), desarrolloWeb.backend.util.UsuarioActual.nombre()));
 
         return toResponse(guardada);
     }
