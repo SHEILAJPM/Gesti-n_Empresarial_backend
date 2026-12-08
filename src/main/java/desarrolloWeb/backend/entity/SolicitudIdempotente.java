@@ -36,6 +36,12 @@ public class SolicitudIdempotente {
     @Column(name = "venta_id")
     private Long ventaId;
 
+    @Column(name = "recurso_tipo", nullable = false, length = 20)
+    private String recursoTipo = "VENTA";
+
+    @Column(name = "recurso_id")
+    private Long recursoId;
+
     @Column(name = "creada_en", nullable = false)
     private LocalDateTime creadaEn;
 
@@ -51,6 +57,8 @@ public class SolicitudIdempotente {
         this.usuario = usuario;
         this.huella = huella;
         this.ventaId = ventaId;
+        this.recursoTipo = "VENTA";
+        this.recursoId = ventaId;
         this.creadaEn = creadaEn;
         this.expiraEn = expiraEn;
     }
@@ -90,6 +98,11 @@ public class SolicitudIdempotente {
     public Long getVentaId() {
         return ventaId;
     }
+
+    public String getRecursoTipo() { return recursoTipo; }
+    public void setRecursoTipo(String recursoTipo) { this.recursoTipo = recursoTipo; }
+    public Long getRecursoId() { return recursoId; }
+    public void setRecursoId(Long recursoId) { this.recursoId = recursoId; }
 
     public void setVentaId(Long ventaId) {
         this.ventaId = ventaId;

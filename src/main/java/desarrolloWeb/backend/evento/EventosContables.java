@@ -35,7 +35,13 @@ public final class EventosContables {
             BigDecimal igv,
             BigDecimal total,
             String rucProveedor,
-            String usuario) {
+            String usuario,
+            boolean esAnulacion) {
+        public CompraContabilizableEvent(Long compraId, String numeroComprobante, LocalDate fecha,
+                                         BigDecimal base, BigDecimal igv, BigDecimal total,
+                                         String rucProveedor, String usuario) {
+            this(compraId, numeroComprobante, fecha, base, igv, total, rucProveedor, usuario, false);
+        }
     }
 
     public record CobroContabilizableEvent(

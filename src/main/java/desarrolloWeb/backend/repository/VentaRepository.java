@@ -11,6 +11,7 @@ import org.springframework.data.repository.query.Param;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.Collection;
 import java.util.List;
 
@@ -122,4 +123,22 @@ public interface VentaRepository extends JpaRepository<Venta, Long> {
             """)
     List<Long> idsConBajaEn(@Param("estados") Collection<EstadoBaja> estados,
                             @Param("sunat") EstadoSunat sunat);
+
+    @Query("""
+            SELECT v.id FROM Venta v
+            WHERE v.baja.estado IN :estados AND v.sunat.estado = :sunat
+              AND (v.baja.fechaSiguienteIntento IS NULL OR v.baja.fechaSiguienteIntento <= :ahora)
+            ORDER BY v.id
+            """)
+    List<Long> idsConBajaVencida(@Param("estados") Collection<EstadoBaja> estados,
+                                 @Param("sunat") EstadoSunat sunat,
+                                 @Param("ahora") LocalDateTime ahora);
+
+    @Query("""
+            SELECT v FROM Venta v JOIN FETCH v.cliente
+            WHERE v.baja.estado IN :estados AND v.sunat.estado = :sunat
+            ORDER BY v.fecha DESC, v.id DESC
+            """)
+    List<Venta> listarBajasPendientes(@Param("estados") Collection<EstadoBaja> estados,
+                                      @Param("sunat") EstadoSunat sunat);
 }

@@ -4,6 +4,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.orm.ObjectOptimisticLockingFailureException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
@@ -107,6 +108,13 @@ public class GlobalExceptionHandler {
     @ExceptionHandler({ReglaNegocioException.class, IllegalStateException.class})
     public ResponseEntity<ErrorResponse> manejarConflicto(RuntimeException ex, HttpServletRequest req) {
         return responder(HttpStatus.CONFLICT, ex.getMessage(), req);
+    }
+
+    @ExceptionHandler(ObjectOptimisticLockingFailureException.class)
+    public ResponseEntity<ErrorResponse> manejarEdicionConcurrente(ObjectOptimisticLockingFailureException ex,
+                                                                    HttpServletRequest req) {
+        return responder(HttpStatus.CONFLICT,
+                "Este registro fue modificado por otra persona. Recarga los datos y vuelve a aplicar tus cambios.", req);
     }
 
     @ExceptionHandler(ServicioExternoException.class)

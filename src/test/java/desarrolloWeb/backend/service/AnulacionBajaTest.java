@@ -43,6 +43,15 @@ import static org.mockito.Mockito.when;
 @DisplayName("Anulación y baja de comprobantes")
 class AnulacionBajaTest {
 
+    @Test
+    @DisplayName("el backoff de bajas crece hasta un tope de treinta minutos")
+    void backoffBaja() {
+        assertEquals(java.time.Duration.ofMinutes(1), FacturacionService.esperaReintento(1));
+        assertEquals(java.time.Duration.ofMinutes(8), FacturacionService.esperaReintento(4));
+        assertEquals(java.time.Duration.ofMinutes(30), FacturacionService.esperaReintento(6));
+        assertEquals(java.time.Duration.ofMinutes(30), FacturacionService.esperaReintento(20));
+    }
+
     private static final FacturacionProperties PROPIEDADES = new FacturacionProperties("simulador",
             new FacturacionProperties.Apisunat("https://back.apisunat.com", "persona-1", "token-dev"),
             new FacturacionProperties.Emisor("20000000001", "PRINCIPE S.A.C.", "", "", "150101"));
@@ -204,7 +213,7 @@ class AnulacionBajaTest {
         venta.setCliente(cliente);
         venta.setTipoComprobante(TipoComprobante.BOLETA);
         venta.setNumeroComprobante("B001-1");
-        venta.setFecha(LocalDate.of(2026, 8, 15));
+        venta.setFecha(LocalDate.now(PortalService.ZONA));
         venta.setMontoSinIgv(new BigDecimal("100.00"));
         venta.setIgv(new BigDecimal("18.00"));
         venta.setMontoTotal(new BigDecimal("118.00"));

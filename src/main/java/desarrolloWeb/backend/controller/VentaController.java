@@ -51,6 +51,11 @@ public class VentaController {
         return ResponseEntity.ok(ventaService.listarTodas());
     }
 
+    @GetMapping("/bajas-pendientes")
+    public ResponseEntity<List<VentaResponse>> listarBajasPendientes() {
+        return ResponseEntity.ok(ventaService.listarBajasPendientes());
+    }
+
     @GetMapping("/{id}")
     public ResponseEntity<VentaResponse> buscarPorId(@PathVariable Long id) {
         return ResponseEntity.ok(ventaService.buscarPorId(id));

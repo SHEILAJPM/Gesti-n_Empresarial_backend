@@ -7,6 +7,7 @@ import desarrolloWeb.backend.evento.EventosContables.PagoContabilizableEvent;
 import desarrolloWeb.backend.repository.PagoRepository;
 import desarrolloWeb.backend.service.ParametroNormativoService;
 import desarrolloWeb.backend.util.UsuarioActual;
+import desarrolloWeb.backend.util.HuellaOperacion;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.ApplicationEventPublisher;
@@ -34,6 +35,8 @@ public class PagoService {
     private ParametroNormativoService parametros;
     @Autowired(required = false)
     private ApplicationEventPublisher eventPublisher;
+    @Autowired(required = false)
+    private IdempotenciaService idempotenciaService;
 
     @Autowired
     public PagoService(PersonalService personalService, ProveedorService proveedorService,
@@ -98,6 +101,31 @@ public class PagoService {
 
     public Pago registrar(String tipoBeneficiario, String documentoIdentidad, String rucProveedor,
                           String concepto, BigDecimal monto, LocalDate fechaProgramada) {
+        return registrar(tipoBeneficiario, documentoIdentidad, rucProveedor, concepto, monto, fechaProgramada, null);
+    }
+
+    @Transactional
+    public Pago registrar(String tipoBeneficiario, String documentoIdentidad, String rucProveedor,
+                          String concepto, BigDecimal monto, LocalDate fechaProgramada, String clave) {
+        if (clave == null || clave.isBlank()) {
+            return registrarSinClave(tipoBeneficiario, documentoIdentidad, rucProveedor, concepto, monto, fechaProgramada);
+        }
+        String tipo = tipoBeneficiario == null || tipoBeneficiario.isBlank()
+                ? (rucProveedor != null && !rucProveedor.isBlank() ? "PROVEEDOR" : "TRABAJADOR")
+                : tipoBeneficiario.trim().toUpperCase();
+        String usuario = UsuarioActual.nombre();
+        String huella = HuellaOperacion.calcular(tipo, documentoIdentidad, rucProveedor, concepto,
+                monto == null ? null : monto.setScale(2, java.math.RoundingMode.HALF_UP), fechaProgramada);
+        Long previa = idempotenciaService.buscarRecurso(clave, usuario, huella, "PAGO").orElse(null);
+        if (previa != null) return buscarPorId(previa).orElseThrow();
+        idempotenciaService.reclamar(clave, usuario, huella, "PAGO");
+        Pago creado = registrarSinClave(tipo, documentoIdentidad, rucProveedor, concepto, monto, fechaProgramada);
+        idempotenciaService.completarRecurso(clave, usuario, "PAGO", creado.getId());
+        return creado;
+    }
+
+    private Pago registrarSinClave(String tipoBeneficiario, String documentoIdentidad, String rucProveedor,
+                                   String concepto, BigDecimal monto, LocalDate fechaProgramada) {
         if (tipoBeneficiario == null || tipoBeneficiario.isBlank()) {
             tipoBeneficiario = rucProveedor != null && !rucProveedor.isBlank()
                     ? "PROVEEDOR" : "TRABAJADOR";
@@ -186,6 +214,21 @@ public class PagoService {
                     desarrolloWeb.backend.util.UsuarioActual.nombre()));
         }
         return guardado;
+    }
+
+    @Transactional
+    public void cancelarPagoProgramadoDeCompra(String rucProveedor, String numeroComprobante) {
+        if (pagoRepository == null) return;
+        String concepto = "Compra " + numeroComprobante;
+        for (Pago pago : pagoRepository.findByProveedor_Id(
+                proveedorService.buscarPorRuc(rucProveedor).map(Proveedor::getId).orElse(null))) {
+            if (!concepto.equals(pago.getConcepto()) || "CANCELADO".equals(pago.getEstado())) continue;
+            if ("PAGADO".equals(pago.getEstado())) {
+                throw new IllegalStateException("No se puede anular la compra: el pago al proveedor ya fue ejecutado.");
+            }
+            pago.setEstado("CANCELADO");
+            pagoRepository.save(pago);
+        }
     }
 
     public Optional<Pago> buscarPorId(Long id) {

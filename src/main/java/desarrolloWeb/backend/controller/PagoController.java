@@ -64,7 +64,8 @@ public class PagoController {
 
     @PostMapping
     public ResponseEntity<?> registrar(
-            @RequestBody RegistrarPagoRequest request) {
+            @RequestBody RegistrarPagoRequest request,
+            @RequestHeader(value = "Idempotency-Key", required = false) String clave) {
 
         try {
             Pago creado = pagoService.registrar(
@@ -73,7 +74,8 @@ public class PagoController {
                     request.rucProveedor(),
                     request.concepto(),
                     request.monto(),
-                    request.fechaProgramada()
+                    request.fechaProgramada(),
+                    clave
             );
 
 

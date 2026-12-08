@@ -35,8 +35,9 @@ public class BajaReintentoService {
         if (!habilitado) {
             return;
         }
-        List<Long> ids = ventaRepository.idsConBajaEn(
-                List.of(EstadoBaja.PENDIENTE, EstadoBaja.ERROR), EstadoSunat.ACEPTADO);
+        List<Long> ids = ventaRepository.idsConBajaVencida(
+                List.of(EstadoBaja.PENDIENTE, EstadoBaja.ERROR), EstadoSunat.ACEPTADO,
+                java.time.LocalDateTime.now(PortalService.ZONA));
         for (Long id : ids) {
             try {
                 ventaService.reintentarBajaProgramada(id);

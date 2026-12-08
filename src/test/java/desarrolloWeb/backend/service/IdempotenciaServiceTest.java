@@ -68,6 +68,20 @@ class IdempotenciaServiceTest {
     }
 
     @Test
+    @DisplayName("una clave de pago no puede reutilizarse para una compra")
+    void mismaClaveOtraOperacionFalla() {
+        SolicitudIdempotente pago = solicitud("huella", 9L, AHORA.plusHours(10));
+        pago.setRecursoTipo("PAGO");
+        pago.setRecursoId(9L);
+        when(repository.findByUsuarioAndClave("admin", "clave-1")).thenReturn(Optional.of(pago));
+
+        ReglaNegocioException error = assertThrows(ReglaNegocioException.class,
+                () -> service.buscarRecurso("clave-1", "admin", "huella", "COMPRA"));
+
+        assertTrue(error.getMessage().contains("otra operación"));
+    }
+
+    @Test
     @DisplayName("una clave vencida se descarta y la solicitud se trata como nueva")
     void claveVencidaSeDescarta() {
         SolicitudIdempotente vencida = solicitud("huella", 7L, AHORA.minusMinutes(1));
@@ -100,6 +114,7 @@ class IdempotenciaServiceTest {
         assertEquals("clave-1", guardada.getClave());
         assertEquals("admin", guardada.getUsuario());
         assertEquals("huella", guardada.getHuella());
+        assertEquals("VENTA", guardada.getRecursoTipo());
         assertEquals(null, guardada.getVentaId());
         assertEquals(AHORA, guardada.getCreadaEn());
         assertEquals(AHORA.plusHours(48), guardada.getExpiraEn());

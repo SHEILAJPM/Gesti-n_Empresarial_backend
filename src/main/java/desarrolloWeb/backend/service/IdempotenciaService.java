@@ -44,6 +44,11 @@ public class IdempotenciaService {
     /* Venta ya creada con esta clave, si la solicitud está vigente y el cuerpo es el mismo */
     @Transactional
     public Optional<Long> buscarVenta(String clave, String usuario, String huella) {
+        return buscarRecurso(clave, usuario, huella, "VENTA");
+    }
+
+    @Transactional
+    public Optional<Long> buscarRecurso(String clave, String usuario, String huella, String tipo) {
         String claveLimpia = validarClave(clave);
         Optional<SolicitudIdempotente> encontrada =
                 repository.findByUsuarioAndClave(usuario(usuario), claveLimpia);
@@ -51,6 +56,10 @@ public class IdempotenciaService {
             return Optional.empty();
         }
         SolicitudIdempotente solicitud = encontrada.get();
+        if (!tipo.equals(solicitud.getRecursoTipo())) {
+            throw new ReglaNegocioException("La Idempotency-Key " + claveLimpia
+                    + " ya se usó para otra operación; usa una clave nueva");
+        }
         if (!solicitud.getExpiraEn().isAfter(LocalDateTime.now(reloj))) {
             // La retención venció: la clave se puede reutilizar como si fuera nueva.
             // Se fuerza el DELETE antes del INSERT de la nueva reserva (Hibernate inserta antes de borrar).
@@ -62,10 +71,10 @@ public class IdempotenciaService {
             throw new ReglaNegocioException("La Idempotency-Key " + claveLimpia
                     + " ya se usó con otra solicitud; usa una clave nueva");
         }
-        if (solicitud.getVentaId() == null) {
+        if (solicitud.getRecursoId() == null) {
             throw new ReglaNegocioException("La solicitud con esa Idempotency-Key todavía está en proceso");
         }
-        return Optional.of(solicitud.getVentaId());
+        return Optional.of(solicitud.getRecursoId());
     }
 
     /* Reserva la clave al inicio de la transacción: dos peticiones simultáneas con la misma clave chocan
@@ -73,18 +82,31 @@ public class IdempotenciaService {
        el rollback borra la reserva y el cliente puede reintentar. */
     @Transactional
     public void reclamar(String clave, String usuario, String huella) {
+        reclamar(clave, usuario, huella, "VENTA");
+    }
+
+    @Transactional
+    public void reclamar(String clave, String usuario, String huella, String tipo) {
         String claveLimpia = validarClave(clave);
         LocalDateTime ahora = LocalDateTime.now(reloj);
-        repository.saveAndFlush(new SolicitudIdempotente(claveLimpia, usuario(usuario), huella, null,
-                ahora, ahora.plusHours(horasRetencion)));
+        SolicitudIdempotente solicitud = new SolicitudIdempotente(claveLimpia, usuario(usuario), huella, null,
+                ahora, ahora.plusHours(horasRetencion));
+        solicitud.setRecursoTipo(tipo);
+        repository.saveAndFlush(solicitud);
     }
 
     /* Vincula la venta creada con la clave reservada */
     @Transactional
     public void completar(String clave, String usuario, Long ventaId) {
+        completarRecurso(clave, usuario, "VENTA", ventaId);
+    }
+
+    @Transactional
+    public void completarRecurso(String clave, String usuario, String tipo, Long recursoId) {
         String claveLimpia = validarClave(clave);
         repository.findByUsuarioAndClave(usuario(usuario), claveLimpia).ifPresent(solicitud -> {
-            solicitud.setVentaId(ventaId);
+            solicitud.setRecursoId(recursoId);
+            if ("VENTA".equals(tipo)) solicitud.setVentaId(recursoId);
             repository.save(solicitud);
         });
     }

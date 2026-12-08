@@ -6,6 +6,7 @@ import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
+import jakarta.persistence.Version;
 
 import java.math.BigDecimal;
 
@@ -17,6 +18,10 @@ public class Producto {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
+
+    @Version
+    @Column(nullable = false)
+    private long version;
 
     @Column(nullable = false, unique = true, length = 30)
     private String codigo;
@@ -64,6 +69,7 @@ public class Producto {
     public void setCostoPromedioUnitario(BigDecimal costoPromedioUnitario) { this.costoPromedioUnitario = costoPromedioUnitario; }
 
     public Long getId() { return id; }
+    public long getVersion() { return version; }
     public void setId(Long id) { this.id = id; }
     public String getCodigo() { return codigo; }
     public void setCodigo(String codigo) { this.codigo = codigo; }

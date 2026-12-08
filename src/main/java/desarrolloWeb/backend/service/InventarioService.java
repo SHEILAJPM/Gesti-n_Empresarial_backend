@@ -265,6 +265,42 @@ public class InventarioService {
         return hechos;
     }
 
+    /** Revierte al proveedor todo el ingreso vinculado a una compra, conservando el kardex. */
+    @Transactional
+    public void revertirCompra(Compra compra, String usuario) {
+        List<MovimientoStock> ingresos = movimientoRepository.findByCompraId(compra.getId()).stream()
+                .filter(m -> m.getMotivo() == Motivo.COMPRA && m.getTipo() == Tipo.ENTRADA)
+                .toList();
+        if (ingresos.isEmpty()) return;
+
+        Almacen principal = principal();
+        record Clave(Long productoId, Long almacenId) { }
+        Map<Clave, BigDecimal> cantidades = new LinkedHashMap<>();
+        for (MovimientoStock ingreso : ingresos) {
+            Long almacenId = ingreso.getAlmacen() == null ? principal.getId() : ingreso.getAlmacen().getId();
+            cantidades.merge(new Clave(ingreso.getProducto().getId(), almacenId), ingreso.getCantidad(), BigDecimal::add);
+        }
+        Map<Long, Producto> productos = bloquear(cantidades.keySet().stream().map(Clave::productoId).collect(java.util.stream.Collectors.toSet()));
+        for (Map.Entry<Clave, BigDecimal> e : cantidades.entrySet()) {
+            Producto p = productos.get(e.getKey().productoId());
+            Almacen almacen = almacenRepository.findById(e.getKey().almacenId())
+                    .orElseThrow(() -> new RecursoNoEncontradoException("No existe el almacén " + e.getKey().almacenId()));
+            BigDecimal disponible = stockEn(p, almacen).getStock();
+            if (disponible.compareTo(e.getValue()) < 0) {
+                throw new ReglaNegocioException("No se puede anular la compra " + compra.getNumeroComprobante()
+                        + ": devuelve o restaura primero " + p.getDescripcion() + " en " + almacen.getNombre()
+                        + " (disponible " + texto(disponible) + ", ingreso original " + texto(e.getValue()) + ").");
+            }
+        }
+        String referencia = "Anulación compra " + compra.getNumeroComprobante();
+        for (Map.Entry<Clave, BigDecimal> e : cantidades.entrySet()) {
+            Producto p = productos.get(e.getKey().productoId());
+            Almacen almacen = almacenRepository.findById(e.getKey().almacenId()).orElseThrow();
+            mover(p, almacen, Tipo.SALIDA, Motivo.DEVOLUCION_PROVEEDOR, e.getValue(), null,
+                    null, compra, referencia, "Reverso por anulación de compra", usuario);
+        }
+    }
+
     // ---------- Movimientos automáticos (ventas y notas de crédito) ----------
 
     /* Venta emitida: descuenta lo vendido. Si algún producto no alcanza, se rechaza la venta completa

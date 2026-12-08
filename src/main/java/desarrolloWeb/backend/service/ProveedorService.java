@@ -64,6 +64,7 @@ public class ProveedorService {
     @Transactional
     public ProveedorResponse actualizar(Long id, ProveedorRequest request) {
         Proveedor proveedor = obtenerEntidad(id);
+        validarVersion(request.version(), proveedor.getVersion());
         validarRuc(request.ruc());
 
         proveedorRepository.findByRuc(request.ruc())
@@ -113,6 +114,13 @@ public class ProveedorService {
                 proveedor.getId(),
                 proveedor.getRuc(),
                 proveedor.getRazonSocial(),
-                proveedor.getDireccion());
+                proveedor.getDireccion(),
+                proveedor.getVersion());
+    }
+
+    private static void validarVersion(Long recibida, long actual) {
+        if (recibida != null && recibida != actual) {
+            throw new ReglaNegocioException("Este proveedor fue modificado por otra persona. Recarga los datos y vuelve a aplicar tus cambios.");
+        }
     }
 }

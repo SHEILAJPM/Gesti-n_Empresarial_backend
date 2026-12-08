@@ -22,6 +22,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
 import java.time.LocalDateTime;
+import java.time.Duration;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.function.Supplier;
@@ -176,6 +177,7 @@ public class FacturacionService {
         if (c.getEstado() != EstadoSunat.ACEPTADO || c.getDocumentId() == null) {
             ComunicacionBaja baja = venta.getBaja();
             baja.setEstado(EstadoBaja.NO_REQUERIDA);
+            baja.setFechaSiguienteIntento(null);
             baja.setMensaje("El comprobante no fue aceptado por SUNAT; no requiere comunicación de baja.");
             return baja.getEstado();
         }
@@ -210,14 +212,23 @@ public class FacturacionService {
             baja.setEstado(estado);
             if (estado == EstadoBaja.ACEPTADA) {
                 baja.setFechaAceptacion(LocalDateTime.now());
+                baja.setFechaSiguienteIntento(null);
+            } else {
+                baja.setFechaSiguienteIntento(LocalDateTime.now().plus(esperaReintento(baja.getIntentos())));
             }
             baja.setMensaje("Baja " + r.estado() + ": " + r.mensaje());
         } catch (RuntimeException e) {
             log.warn("No se pudo enviar la baja de {}: {}", venta.getNumeroComprobante(), e.getMessage());
             baja.setEstado(EstadoBaja.ERROR);
+            baja.setFechaSiguienteIntento(LocalDateTime.now().plus(esperaReintento(baja.getIntentos())));
             baja.setMensaje("No se pudo enviar la baja a " + proveedor.nombre() + ": " + e.getMessage());
         }
         return baja.getEstado();
+    }
+
+    static Duration esperaReintento(int intentos) {
+        int exponente = Math.clamp(intentos - 1, 0, 5);
+        return Duration.ofMinutes(Math.min(30, 1L << exponente));
     }
 
     public int siguienteCorrelativo(String tipo, String serie, int sugeridoLocal) {

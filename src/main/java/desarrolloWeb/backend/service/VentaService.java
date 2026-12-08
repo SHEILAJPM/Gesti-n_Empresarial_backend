@@ -8,6 +8,8 @@ import desarrolloWeb.backend.dto.VentaResponse;
 import desarrolloWeb.backend.dto.VentasPorComprobante;
 import desarrolloWeb.backend.entity.Cliente;
 import desarrolloWeb.backend.entity.EstadoVenta;
+import desarrolloWeb.backend.entity.EstadoBaja;
+import desarrolloWeb.backend.entity.EstadoSunat;
 import desarrolloWeb.backend.entity.FormaPago;
 import desarrolloWeb.backend.entity.MovimientoStock;
 import desarrolloWeb.backend.entity.Producto;
@@ -22,6 +24,7 @@ import desarrolloWeb.backend.util.UnidadMedida;
 import desarrolloWeb.backend.util.MontoEnLetras;
 import desarrolloWeb.backend.util.PromedioMonetario;
 import desarrolloWeb.backend.util.HuellaSolicitud;
+import desarrolloWeb.backend.util.PlazoBaja;
 import desarrolloWeb.backend.exception.RecursoNoEncontradoException;
 import desarrolloWeb.backend.exception.ReglaNegocioException;
 import desarrolloWeb.backend.repository.ClienteRepository;
@@ -52,6 +55,8 @@ public class VentaService {
     private final InventarioService inventarioService;
     private final CorrelativoService correlativoService;
     private final IdempotenciaService idempotenciaService;
+    @Autowired(required = false)
+    private ParametroNormativoService parametros;
     private final CalculadoraTributaria calculadora = new CalculadoraTributaria();
     private final ValidadorDocumento validador = new ValidadorDocumento();
     @Autowired(required = false)
@@ -287,6 +292,18 @@ public class VentaService {
             throw new ReglaNegocioException("La venta " + venta.getNumeroComprobante() + " ya está anulada");
         }
 
+        if (venta.getSunat().getEstado() == EstadoSunat.ACEPTADO) {
+            String codigo = venta.getTipoComprobante() == TipoComprobante.FACTURA
+                    ? ParametroNormativoService.PLAZO_BAJA_FACTURA_DIAS
+                    : ParametroNormativoService.PLAZO_BAJA_BOLETA_DIAS;
+            int defecto = venta.getTipoComprobante() == TipoComprobante.FACTURA ? 7 : 0;
+            int dias = parametros == null ? defecto : parametros.obtenerEntero(codigo, venta.getFecha(), defecto);
+            if (!PlazoBaja.permite(venta.getFecha(), LocalDate.now(PortalService.ZONA), dias)) {
+                throw new ReglaNegocioException("Venció el plazo para comunicar la baja de " + venta.getNumeroComprobante()
+                        + ". Registra una nota de crédito con el motivo de anulación.");
+            }
+        }
+
         venta.setEstado(EstadoVenta.ANULADA);
         // La mercadería vuelve al almacén (solo lo que no regresó antes con notas de crédito)
         inventarioService.devolverVenta(venta, MovimientoStock.Motivo.ANULACION_VENTA, venta.getNumeroComprobante() + " anulada");
@@ -311,6 +328,14 @@ public class VentaService {
         validarBajaDeVentaAnulada(venta);
         facturacionService.reintentarBaja(venta);
         return toResponse(venta);
+    }
+
+    @PreAuthorize("hasAnyRole('ADMIN', 'CONTABILIDAD')")
+    @Transactional(readOnly = true)
+    public List<VentaResponse> listarBajasPendientes() {
+        return ventaRepository.listarBajasPendientes(List.of(EstadoBaja.PENDIENTE, EstadoBaja.ERROR),
+                        desarrolloWeb.backend.entity.EstadoSunat.ACEPTADO)
+                .stream().map(this::toResponse).toList();
     }
 
     /* Igual que reintentarBaja, pero lo llama el planificador: no hay usuario autenticado que autorizar */

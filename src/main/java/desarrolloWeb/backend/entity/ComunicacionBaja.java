@@ -23,6 +23,9 @@ public class ComunicacionBaja {
     @Column(name = "baja_fecha_ultimo_intento")
     private LocalDateTime fechaUltimoIntento;
 
+    @Column(name = "baja_siguiente_intento")
+    private LocalDateTime fechaSiguienteIntento;
+
     @Column(name = "baja_fecha_aceptacion")
     private LocalDateTime fechaAceptacion;
 
@@ -52,6 +55,9 @@ public class ComunicacionBaja {
     public void setFechaUltimoIntento(LocalDateTime fechaUltimoIntento) {
         this.fechaUltimoIntento = fechaUltimoIntento;
     }
+
+    public LocalDateTime getFechaSiguienteIntento() { return fechaSiguienteIntento; }
+    public void setFechaSiguienteIntento(LocalDateTime fechaSiguienteIntento) { this.fechaSiguienteIntento = fechaSiguienteIntento; }
 
     public LocalDateTime getFechaAceptacion() {
         return fechaAceptacion;

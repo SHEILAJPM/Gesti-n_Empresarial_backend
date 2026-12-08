@@ -28,6 +28,8 @@ public class ParametroNormativoService {
     public static final String PLE_KARDEX_OBLIGATORIO = "PLE_KARDEX_OBLIGATORIO";
     public static final String RETENCION_LIBROS_ANIOS = "RETENCION_LIBROS_ANIOS";
     public static final String RETENCION_COMPROBANTES_ANIOS = "RETENCION_COMPROBANTES_ANIOS";
+    public static final String PLAZO_BAJA_FACTURA_DIAS = "PLAZO_BAJA_FACTURA_DIAS";
+    public static final String PLAZO_BAJA_BOLETA_DIAS = "PLAZO_BAJA_BOLETA_DIAS";
 
     private static final YearMonth SIRE_INICIO_DEFECTO = YearMonth.of(2026, 1);
 

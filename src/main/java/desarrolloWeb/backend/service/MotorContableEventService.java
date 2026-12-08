@@ -94,11 +94,17 @@ public class MotorContableEventService {
                 BigDecimal monto = contexto.montos().getOrDefault(linea.getFormulaMonto(), BigDecimal.ZERO)
                         .setScale(2, java.math.RoundingMode.HALF_UP);
                 if (monto.signum() == 0) continue;
+                boolean reversoCompra = evento instanceof EventosContables.CompraContabilizableEvent compra
+                        && compra.esAnulacion();
+                ReglaContableLinea.Lado lado = reversoCompra
+                        ? (linea.getLado() == ReglaContableLinea.Lado.DEBE
+                            ? ReglaContableLinea.Lado.HABER : ReglaContableLinea.Lado.DEBE)
+                        : linea.getLado();
                 lineas.add(new LineaRequest(linea.getCuenta().getId(),
                         linea.getCentroCosto() == null ? null : linea.getCentroCosto().getId(),
                         linea.getGlosaPlantilla().replace("{referencia}", contexto.referencia()),
-                        linea.getLado() == ReglaContableLinea.Lado.DEBE ? monto : BigDecimal.ZERO.setScale(2),
-                        linea.getLado() == ReglaContableLinea.Lado.HABER ? monto : BigDecimal.ZERO.setScale(2),
+                        lado == ReglaContableLinea.Lado.DEBE ? monto : BigDecimal.ZERO.setScale(2),
+                        lado == ReglaContableLinea.Lado.HABER ? monto : BigDecimal.ZERO.setScale(2),
                         contexto.documento(), contexto.referencia()));
             }
             if (lineas.isEmpty()) throw new ReglaNegocioException("La regla no produjo líneas con importe mayor a cero");
@@ -146,7 +152,9 @@ public class MotorContableEventService {
                     x.numeroComprobante(), x.documentoCliente(), x.usuario(), montos(x.base(), x.igv(), x.total(), null));
         }
         if (e instanceof EventosContables.CompraContabilizableEvent x)
-            return contexto("COMPRA", null, "COMPRA", x.compraId(), x.fecha(), "Compra " + x.numeroComprobante(),
+            return contexto("COMPRA", x.esAnulacion() ? "ANULACION" : null,
+                    x.esAnulacion() ? "COMPRA_ANULACION" : "COMPRA", x.compraId(), x.fecha(),
+                    (x.esAnulacion() ? "Reverso de compra " : "Compra ") + x.numeroComprobante(),
                     x.numeroComprobante(), x.rucProveedor(), x.usuario(), montos(x.base(), x.igv(), x.total(), null));
         if (e instanceof EventosContables.CobroContabilizableEvent x)
             return contexto("COBRO", x.medio(), "COBRO", x.cobroId(), x.fecha(), "Cobro " + x.numeroComprobante(),

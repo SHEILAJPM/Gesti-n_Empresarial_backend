@@ -15,6 +15,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.test.util.ReflectionTestUtils;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -46,6 +47,8 @@ class CompraServiceTest {
     private PagoService pagoService;
     @Mock
     private ConfiguracionTributariaService configuracionService;
+    @Mock
+    private InventarioService inventarioService;
 
     @InjectMocks
     private CompraService compraService;
@@ -56,6 +59,7 @@ class CompraServiceTest {
     void setUp() {
         proveedor = new Proveedor(RUC, "Distribuidora ACME S.A.C.", null);
         proveedor.setId(1L);
+        ReflectionTestUtils.setField(compraService, "inventarioService", inventarioService);
     }
 
     @Test
@@ -125,24 +129,16 @@ class CompraServiceTest {
     }
 
     @Test
-    @DisplayName("actualizar recalcula con la tasa histórica y no llama a save (dirty checking)")
-    void actualizarUsaTasaHistoricaSinSave() {
+    @DisplayName("actualizar rechaza sobrescribir una compra y exige anular con reverso")
+    void actualizarRechazaSobrescritura() {
         Compra existente = new Compra();
         existente.setId(5L);
         existente.setProveedor(proveedor);
         existente.setTasaAplicada(new BigDecimal("0.1000"));
         when(compraRepository.findById(5L)).thenReturn(Optional.of(existente));
-        when(proveedorService.buscarPorRuc(RUC)).thenReturn(Optional.of(proveedor));
-        when(compraRepository.findByProveedorIdAndNumeroComprobante(1L, "F001-2")).thenReturn(Optional.empty());
-
-        CompraResponse respuesta = compraService.actualizar(5L,
-                new CompraRequest(RUC, "F001-2", new BigDecimal("200.00"), FECHA));
-
-        assertAll(
-                () -> assertEquals(new BigDecimal("20.00"), respuesta.igv()),
-                () -> assertEquals(new BigDecimal("220.00"), respuesta.montoTotal()),
-                () -> assertEquals("F001-2", respuesta.numeroComprobante())
-        );
+        ReglaNegocioException error = assertThrows(ReglaNegocioException.class, () -> compraService.actualizar(5L,
+                new CompraRequest(RUC, "F001-2", new BigDecimal("200.00"), FECHA)));
+        assertTrue(error.getMessage().contains("Anula el registro"));
         verify(compraRepository, never()).save(any());
         verify(configuracionService, never()).obtenerTasaVigente(anyString());
     }
@@ -179,14 +175,19 @@ class CompraServiceTest {
     }
 
     @Test
-    @DisplayName("eliminar una compra existente la borra del repositorio")
+    @DisplayName("eliminar conserva la compra y la marca anulada")
     void eliminarCompraExistente() {
         Compra existente = new Compra();
+        existente.setProveedor(proveedor);
+        existente.setNumeroComprobante("F001-3");
         when(compraRepository.findById(5L)).thenReturn(Optional.of(existente));
+        when(movimientoStockRepository.existsByCompraId(5L)).thenReturn(false);
 
         compraService.eliminar(5L);
 
-        verify(compraRepository).delete(eq(existente));
+        assertTrue(existente.isAnulada());
+        assertNull(existente.getNumeroComprobanteActivo());
+        verify(compraRepository, never()).delete(any());
     }
 
     private Compra compraConIgv(String igv) {
@@ -197,28 +198,33 @@ class CompraServiceTest {
     }
 
     @Test
-    @DisplayName("una compra que ya ingresó mercadería al almacén no se elimina")
-    void noSeEliminaUnaCompraConIngresoAlAlmacen() {
+    @DisplayName("una compra con ingreso invoca el reverso de inventario")
+    void revierteIngresoAlAlmacen() {
         Compra compra = new Compra();
+        compra.setProveedor(proveedor);
         compra.setNumeroComprobante("F001-77");
         when(compraRepository.findById(5L)).thenReturn(Optional.of(compra));
         when(movimientoStockRepository.existsByCompraId(5L)).thenReturn(true);
 
-        ReglaNegocioException error = assertThrows(ReglaNegocioException.class, () -> compraService.eliminar(5L));
+        compraService.eliminar(5L);
 
-        assertTrue(error.getMessage().contains("ya ingresó mercadería"), error.getMessage());
+        verify(inventarioService).revertirCompra(compra, desarrolloWeb.backend.util.UsuarioActual.nombre());
+        assertTrue(compra.isAnulada());
         verify(compraRepository, never()).delete(any());
     }
 
     @Test
-    @DisplayName("una compra sin movimientos de almacén se elimina")
-    void seEliminaUnaCompraSinIngreso() {
+    @DisplayName("una compra sin movimientos de almacén también se anula con motivo")
+    void seAnulaUnaCompraSinIngreso() {
         Compra compra = new Compra();
+        compra.setProveedor(proveedor);
         when(compraRepository.findById(6L)).thenReturn(Optional.of(compra));
         when(movimientoStockRepository.existsByCompraId(6L)).thenReturn(false);
 
         compraService.eliminar(6L);
 
-        verify(compraRepository).delete(compra);
+        assertTrue(compra.isAnulada());
+        assertEquals("Anulación registrada por usuario", compra.getMotivoAnulacion());
+        verify(compraRepository, never()).delete(any());
     }
 }

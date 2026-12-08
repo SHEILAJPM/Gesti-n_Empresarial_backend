@@ -30,5 +30,9 @@ public record CompraRequest(
 
         @NotNull(message = "La fecha es obligatoria")
         @PastOrPresent(message = "La fecha no puede ser futura")
-        LocalDate fecha) {
+        LocalDate fecha,
+        Long version) {
+    public CompraRequest(String ruc, String numeroComprobante, BigDecimal montoSinIgv, LocalDate fecha) {
+        this(ruc, numeroComprobante, montoSinIgv, fecha, null);
+    }
 }

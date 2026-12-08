@@ -101,6 +101,20 @@ class ClienteServiceTest {
     }
 
     @Test
+    @DisplayName("rechaza una edición enviada con una versión anterior")
+    void actualizarConVersionDesactualizada() {
+        Cliente existente = new Cliente("10203040", "Carlos", TipoDocumento.DNI);
+        existente.setId(1L);
+        when(clienteRepository.findById(1L)).thenReturn(Optional.of(existente));
+
+        ReglaNegocioException error = assertThrows(ReglaNegocioException.class,
+                () -> clienteService.actualizar(1L, new ClienteRequest("10203040", "Carlos nuevo", 2L)));
+
+        assertTrue(error.getMessage().contains("modificado por otra persona"));
+        verify(clienteRepository, never()).save(any());
+    }
+
+    @Test
     @DisplayName("no se puede eliminar un cliente con ventas registradas")
     void eliminarConVentas() {
         Cliente existente = new Cliente("10203040", "Carlos", TipoDocumento.DNI);

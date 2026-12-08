@@ -30,12 +30,18 @@ public record ProductoRequest(
         BigDecimal stockMinimo,
         // Código de barras de fábrica (opcional): EAN-13, UPC u otro de hasta 30 caracteres
         @Pattern(regexp = "^$|^[A-Za-z0-9._-]{4,30}$", message = "El código de barras admite de 4 a 30 letras o números")
-        String codigoBarras) {
+        String codigoBarras,
+        Long version) {
     public ProductoRequest(String codigo, String descripcion, String unidad, BigDecimal valorUnitario) {
-        this(codigo, descripcion, unidad, valorUnitario, null, null);
+        this(codigo, descripcion, unidad, valorUnitario, null, null, null);
     }
 
     public ProductoRequest(String codigo, String descripcion, String unidad, BigDecimal valorUnitario, BigDecimal stockMinimo) {
-        this(codigo, descripcion, unidad, valorUnitario, stockMinimo, null);
+        this(codigo, descripcion, unidad, valorUnitario, stockMinimo, null, null);
+    }
+
+    public ProductoRequest(String codigo, String descripcion, String unidad, BigDecimal valorUnitario,
+                           BigDecimal stockMinimo, String codigoBarras) {
+        this(codigo, descripcion, unidad, valorUnitario, stockMinimo, codigoBarras, null);
     }
 }

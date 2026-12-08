@@ -246,6 +246,8 @@ public class SecurityConfig {
                 // Reintentar la baja de un comprobante anulado: misma matriz que anular
                 .requestMatchers(HttpMethod.POST, "/api/ventas/*/reintentar-baja")
                     .hasAnyRole("ADMIN", "CONTABILIDAD")
+                .requestMatchers(HttpMethod.GET, "/api/ventas/bajas-pendientes")
+                    .hasAnyRole("ADMIN", "CONTABILIDAD")
                 // Almacén no ve ventas ni clientes (precios, montos): trabaja con su lista de despacho
                 .requestMatchers(HttpMethod.GET, "/api/despachos", "/api/despachos/**")
                     .hasAnyRole("ADMIN", "ADMINISTRACION", "ALMACEN", "VENDEDOR")

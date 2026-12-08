@@ -69,6 +69,7 @@ public class ClienteService {
     @Transactional
     public ClienteResponse actualizar(Long id, ClienteRequest request) {
         Cliente cliente = obtenerEntidad(id);
+        validarVersion(request.version(), cliente.getVersion());
         TipoDocumento tipoDocumento = validador.tipoDocumentoDe(request.documento());
 
         clienteRepository.findByDocumento(request.documento())
@@ -121,6 +122,13 @@ public class ClienteService {
                 cliente.getId(),
                 cliente.getDocumento(),
                 cliente.getNombre(),
-                cliente.getTipoDocumento());
+                cliente.getTipoDocumento(),
+                cliente.getVersion());
+    }
+
+    private static void validarVersion(Long recibida, long actual) {
+        if (recibida != null && recibida != actual) {
+            throw new ReglaNegocioException("Este cliente fue modificado por otra persona. Recarga los datos y vuelve a aplicar tus cambios.");
+        }
     }
 }

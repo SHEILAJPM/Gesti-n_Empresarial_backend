@@ -13,5 +13,7 @@ public record ClienteRequest(
 
         @NotBlank(message = "El nombre es obligatorio")
         @Size(max = 150, message = "El nombre no puede superar 150 caracteres")
-        String nombre) {
+        String nombre,
+        Long version) {
+    public ClienteRequest(String documento, String nombre) { this(documento, nombre, null); }
 }

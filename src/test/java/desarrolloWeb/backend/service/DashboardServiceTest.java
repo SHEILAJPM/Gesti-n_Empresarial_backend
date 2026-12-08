@@ -75,7 +75,7 @@ class DashboardServiceTest {
     private CompraResponse compra() {
         return new CompraResponse(1L, 1L, "20123456789", "Distribuidora ACME S.A.C.", "F001-1",
                 LocalDate.of(2026, 8, 10), new BigDecimal("100.00"), new BigDecimal("18.00"),
-                new BigDecimal("118.00"), new BigDecimal("0.1800"));
+                new BigDecimal("118.00"), new BigDecimal("0.1800"), 0L, false, null, null);
     }
 
     private VentaResponse venta() {

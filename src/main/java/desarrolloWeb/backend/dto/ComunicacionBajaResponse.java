@@ -10,15 +10,16 @@ public record ComunicacionBajaResponse(
         EstadoBaja estado,
         int intentos,
         LocalDateTime fechaUltimoIntento,
+        LocalDateTime fechaSiguienteIntento,
         LocalDateTime fechaAceptacion,
         String mensaje) {
 
     public static ComunicacionBajaResponse de(ComunicacionBaja baja) {
         return new ComunicacionBajaResponse(baja.getEstado(), baja.getIntentos(), baja.getFechaUltimoIntento(),
-                baja.getFechaAceptacion(), baja.getMensaje());
+                baja.getFechaSiguienteIntento(), baja.getFechaAceptacion(), baja.getMensaje());
     }
 
     public static ComunicacionBajaResponse noRequerida() {
-        return new ComunicacionBajaResponse(EstadoBaja.NO_REQUERIDA, 0, null, null, null);
+        return new ComunicacionBajaResponse(EstadoBaja.NO_REQUERIDA, 0, null, null, null, null);
     }
 }

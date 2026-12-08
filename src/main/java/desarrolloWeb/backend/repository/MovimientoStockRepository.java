@@ -17,6 +17,7 @@ public interface MovimientoStockRepository extends JpaRepository<MovimientoStock
     List<MovimientoStock> findByVentaId(Long ventaId);
 
     boolean existsByCompraId(Long compraId);
+    List<MovimientoStock> findByCompraId(Long compraId);
 
     /* Fecha del último movimiento de cada producto: [productoId, fecha] */
     @Query("SELECT m.producto.id, MAX(m.fecha) FROM MovimientoStock m GROUP BY m.producto.id")

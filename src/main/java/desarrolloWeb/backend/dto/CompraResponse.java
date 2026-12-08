@@ -2,6 +2,7 @@ package desarrolloWeb.backend.dto;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 
 public record CompraResponse(
         Long id,
@@ -13,5 +14,9 @@ public record CompraResponse(
         BigDecimal montoSinIgv,
         BigDecimal igv,
         BigDecimal montoTotal,
-        BigDecimal tasaAplicada) {
+        BigDecimal tasaAplicada,
+        long version,
+        boolean anulada,
+        LocalDateTime anuladaEn,
+        String motivoAnulacion) {
 }
