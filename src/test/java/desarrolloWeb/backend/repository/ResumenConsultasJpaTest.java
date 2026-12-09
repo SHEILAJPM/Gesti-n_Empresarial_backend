@@ -3,8 +3,11 @@ package desarrolloWeb.backend.repository;
 import desarrolloWeb.backend.dto.ResumenTributario;
 import desarrolloWeb.backend.entity.Cliente;
 import desarrolloWeb.backend.entity.Compra;
+import desarrolloWeb.backend.entity.EstadoBaja;
+import desarrolloWeb.backend.entity.EstadoSunat;
 import desarrolloWeb.backend.entity.EstadoVenta;
 import desarrolloWeb.backend.entity.Proveedor;
+import desarrolloWeb.backend.entity.SolicitudIdempotente;
 import desarrolloWeb.backend.entity.TipoComprobante;
 import desarrolloWeb.backend.entity.TipoDocumento;
 import desarrolloWeb.backend.entity.Venta;
@@ -20,6 +23,7 @@ import org.springframework.dao.DataIntegrityViolationException;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -40,6 +44,8 @@ class ResumenConsultasJpaTest {
     private CompraRepository compraRepository;
     @Autowired
     private VentaRepository ventaRepository;
+    @Autowired
+    private SolicitudIdempotenteRepository idempotenteRepository;
     @Autowired
     private TributarioService tributarioService;
 
@@ -115,12 +121,15 @@ class ResumenConsultasJpaTest {
     }
 
     @Test
-    @DisplayName("AVG del monto devuelve Double con el promedio de las ventas EMITIDAS")
+    @DisplayName("AVG del monto se reemplaza por SUM/COUNT sin pasar por Double")
     void promedio() {
-        Double promedio = ventaRepository.promedioMontoSinIgv(
+        VentaRepository.ResumenMonto resumen = ventaRepository.resumirMontoSinIgv(
                 EstadoVenta.EMITIDA, LocalDate.of(2026, 1, 1), LocalDate.of(2026, 12, 31));
 
-        assertEquals(400.0, promedio, 0.001);
+        assertAll(
+                () -> assertEquals(0, new BigDecimal("800.00").compareTo(resumen.getTotal())),
+                () -> assertEquals(2L, resumen.getCantidad())
+        );
     }
 
     @Test
@@ -154,6 +163,61 @@ class ResumenConsultasJpaTest {
     void restriccionUnicaDeCompras() {
         assertThrows(DataIntegrityViolationException.class,
                 () -> compraRepository.saveAndFlush(compra("F001-1", LocalDate.of(2026, 8, 11), "10.00", "1.80")));
+    }
+
+    @Test
+    @DisplayName("idsConBajaEn trae solo bajas pendientes o en error de comprobantes aceptados")
+    void idsConBajaPendiente() {
+        Venta conError = venta(clienteDni, TipoComprobante.BOLETA, "B001-9",
+                LocalDate.of(2026, 8, 25), "100.00", "18.00", EstadoVenta.ANULADA);
+        conError.getSunat().setEstado(EstadoSunat.ACEPTADO);
+        conError.getBaja().setEstado(EstadoBaja.ERROR);
+        conError = ventaRepository.save(conError);
+
+        Venta aceptada = venta(clienteDni, TipoComprobante.BOLETA, "B001-10",
+                LocalDate.of(2026, 8, 26), "100.00", "18.00", EstadoVenta.ANULADA);
+        aceptada.getSunat().setEstado(EstadoSunat.ACEPTADO);
+        aceptada.getBaja().setEstado(EstadoBaja.ACEPTADA);
+        ventaRepository.save(aceptada);
+
+        Venta sinAceptar = venta(clienteDni, TipoComprobante.BOLETA, "B001-11",
+                LocalDate.of(2026, 8, 27), "100.00", "18.00", EstadoVenta.ANULADA);
+        sinAceptar.getSunat().setEstado(EstadoSunat.NO_ENVIADO);
+        sinAceptar.getBaja().setEstado(EstadoBaja.ERROR);
+        ventaRepository.save(sinAceptar);
+
+        List<Long> ids = ventaRepository.idsConBajaEn(
+                List.of(EstadoBaja.PENDIENTE, EstadoBaja.ERROR), EstadoSunat.ACEPTADO);
+
+        assertEquals(List.of(conError.getId()), ids);
+    }
+
+    @Test
+    @DisplayName("la clave de idempotencia es única por usuario; otro usuario puede repetirla")
+    void claveIdempotenteUnicaPorUsuario() {
+        LocalDateTime ahora = LocalDateTime.of(2026, 8, 15, 10, 0);
+        idempotenteRepository.saveAndFlush(new SolicitudIdempotente("k1", "admin", "h", 1L,
+                ahora, ahora.plusHours(48)));
+        // Otro usuario puede usar la misma clave sin chocar con el UNIQUE (usuario, clave)
+        idempotenteRepository.saveAndFlush(new SolicitudIdempotente("k1", "otro", "h", 2L,
+                ahora, ahora.plusHours(48)));
+
+        assertThrows(DataIntegrityViolationException.class, () -> idempotenteRepository.saveAndFlush(
+                new SolicitudIdempotente("k1", "admin", "h2", 3L, ahora, ahora.plusHours(48))));
+    }
+
+    @Test
+    @DisplayName("la limpieza de idempotencia borra solo las claves vencidas")
+    void limpiaClavesVencidas() {
+        LocalDateTime ahora = LocalDateTime.of(2026, 8, 15, 10, 0);
+        idempotenteRepository.saveAndFlush(new SolicitudIdempotente("vigente", "admin", "h", 1L,
+                ahora.minusHours(1), ahora.plusHours(47)));
+        idempotenteRepository.saveAndFlush(new SolicitudIdempotente("vencida", "admin", "h", 2L,
+                ahora.minusHours(49), ahora.minusHours(1)));
+
+        assertEquals(1, idempotenteRepository.borrarExpiradas(ahora));
+        assertTrue(idempotenteRepository.findByUsuarioAndClave("admin", "vigente").isPresent());
+        assertTrue(idempotenteRepository.findByUsuarioAndClave("admin", "vencida").isEmpty());
     }
 
     private Compra compra(String numero, LocalDate fecha, String base, String igv) {

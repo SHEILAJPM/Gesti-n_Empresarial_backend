@@ -71,13 +71,27 @@ public record TrabajadorRequest(
         // Sede donde marca (opcional)
         Long sedeId,
         // Jornada semanal: 5 o 6 días (récord vacacional de 210 o 260 días); null = 5
-        Integer diasPorSemana) {
+        Integer diasPorSemana,
+        @Pattern(regexp = "^$|^(DNI|CE|PASAPORTE)$") String tipoDocumento,
+        @Size(max = 60) String nacionalidad,
+        @Pattern(regexp = "^$|^(GENERAL|MICROEMPRESA|PEQUENA_EMPRESA)$") String regimenLaboral,
+        @Pattern(regexp = "^$|^[A-Z_]{3,30}$") String tipoContrato,
+        LocalDate finContrato,
+        @Pattern(regexp = "^$|^(EMPLEADO|OBRERO|EJECUTIVO)$") String categoriaOcupacional,
+        @Pattern(regexp = "^$|^[A-Za-z0-9]{12}$") String cuspp,
+        @Pattern(regexp = "^$|^(FLUJO|MIXTA|SALDO)$") String tipoComisionAfp,
+        Boolean eps,
+        Boolean sctr,
+        @Pattern(regexp = "^$|^(PRESENCIAL|REMOTO|HIBRIDO)$") String modalidad,
+        Boolean discapacidad,
+        @Pattern(regexp = "^$|^(AHORROS|CORRIENTE|CCI|BILLETERA)$") String tipoCuenta) {
 
     /* Sin turno propio: usa el horario de la sede */
     public TrabajadorRequest(String nombres, String documentoIdentidad, String cargo, String area, LocalDate fechaIngreso,
                              BigDecimal sueldo, LocalDate fechaNacimiento, String telefono, String correo,
                              String direccion, String sistemaPension, String afp, String banco, String numeroCuenta) {
         this(nombres, documentoIdentidad, cargo, area, fechaIngreso, sueldo, fechaNacimiento, telefono, correo, direccion,
-                sistemaPension, afp, banco, numeroCuenta, null, null, null, null);
+                sistemaPension, afp, banco, numeroCuenta, null, null, null, null,
+                null, null, null, null, null, null, null, null, false, false, null, false, null);
     }
 }

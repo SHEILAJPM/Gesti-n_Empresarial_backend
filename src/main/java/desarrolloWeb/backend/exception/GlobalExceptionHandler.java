@@ -4,6 +4,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.orm.ObjectOptimisticLockingFailureException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
@@ -109,6 +110,13 @@ public class GlobalExceptionHandler {
         return responder(HttpStatus.CONFLICT, ex.getMessage(), req);
     }
 
+    @ExceptionHandler(ObjectOptimisticLockingFailureException.class)
+    public ResponseEntity<ErrorResponse> manejarEdicionConcurrente(ObjectOptimisticLockingFailureException ex,
+                                                                    HttpServletRequest req) {
+        return responder(HttpStatus.CONFLICT,
+                "Este registro fue modificado por otra persona. Recarga los datos y vuelve a aplicar tus cambios.", req);
+    }
+
     @ExceptionHandler(ServicioExternoException.class)
     public ResponseEntity<ErrorResponse> manejarServicioExterno(ServicioExternoException ex, HttpServletRequest req) {
         return responder(HttpStatus.SERVICE_UNAVAILABLE, ex.getMessage(), req);
@@ -124,7 +132,7 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(Exception.class)
     public ResponseEntity<ErrorResponse> manejarInesperado(Exception ex, HttpServletRequest req) {
         log.error("Error no controlado en {}", req.getRequestURI(), ex);
-        return responder(HttpStatus.INTERNAL_SERVER_ERROR, "Error interno: " + ex.getMessage(), req);
+        return responder(HttpStatus.INTERNAL_SERVER_ERROR, "Ocurri\u00f3 un error interno. Int\u00e9ntelo de nuevo m\u00e1s tarde.", req);
     }
 
     private ResponseEntity<ErrorResponse> responder(HttpStatus status, String mensaje, HttpServletRequest req) {

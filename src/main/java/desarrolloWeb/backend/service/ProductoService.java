@@ -45,6 +45,7 @@ public class ProductoService {
     public ProductoResponse actualizar(Long id, ProductoRequest datos) {
         validarCodigoBarras(datos, id);
         Producto p = obtener(id);
+        validarVersion(datos.version(), p.getVersion());
         String codigo = datos.codigo().trim().toUpperCase();
         if (productoRepository.existsByCodigoIgnoreCaseAndIdNot(codigo, id)) {
             throw new ReglaNegocioException("Ya existe un producto con el código " + codigo);
@@ -91,6 +92,12 @@ public class ProductoService {
             p.setStockMinimo(BigDecimal.ZERO);
         } else if (datos.stockMinimo() != null) {
             p.setStockMinimo(datos.stockMinimo().setScale(3, RoundingMode.HALF_UP));
+        }
+    }
+
+    private static void validarVersion(Long recibida, long actual) {
+        if (recibida != null && recibida != actual) {
+            throw new ReglaNegocioException("Este producto fue modificado por otra persona. Recarga los datos y vuelve a aplicar tus cambios.");
         }
     }
 }

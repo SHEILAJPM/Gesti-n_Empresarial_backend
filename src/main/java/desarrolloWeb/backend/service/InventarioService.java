@@ -27,6 +27,10 @@ import desarrolloWeb.backend.exception.ReglaNegocioException;
 import desarrolloWeb.backend.repository.CompraRepository;
 import desarrolloWeb.backend.repository.MovimientoStockRepository;
 import desarrolloWeb.backend.repository.ProductoRepository;
+import desarrolloWeb.backend.util.CalculadoraCostoInventario;
+import desarrolloWeb.backend.evento.EventosContables;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.ApplicationEventPublisher;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.LockModeType;
 import jakarta.persistence.PersistenceContext;
@@ -71,6 +75,9 @@ public class InventarioService {
     private final AlmacenRepository almacenRepository;
     private final StockAlmacenRepository stockAlmacenRepository;
     private final Clock reloj = Clock.system(PortalService.ZONA);
+
+    @Autowired(required = false)
+    private ApplicationEventPublisher eventPublisher;
 
     @PersistenceContext
     private EntityManager entityManager;
@@ -195,6 +202,7 @@ public class InventarioService {
         }
 
         Map<Long, BigDecimal> cantidades = new LinkedHashMap<>();
+        Map<Long, BigDecimal> costosIngreso = new HashMap<>();
         for (Linea l : datos.lineas()) {
             BigDecimal cantidad = l.cantidad().setScale(3, RoundingMode.HALF_UP);
             if (operacion != Operacion.AJUSTE && cantidad.signum() <= 0) {
@@ -203,6 +211,7 @@ public class InventarioService {
             if (cantidades.put(l.productoId(), cantidad) != null) {
                 throw new IllegalArgumentException("Un producto aparece en dos líneas: júntalas en una sola");
             }
+            if (l.costoUnitario() != null) costosIngreso.put(l.productoId(), l.costoUnitario());
         }
 
         Map<Long, Producto> productos = bloquear(cantidades.keySet());
@@ -236,19 +245,60 @@ public class InventarioService {
                     continue;
                 }
                 hechos.add(toResponse(mover(p, almacen, diferencia.signum() > 0 ? Tipo.ENTRADA : Tipo.SALIDA, Motivo.AJUSTE,
-                        diferencia.abs(), null, null, referencia, observacion, usuario)));
+                        diferencia.abs(), null, null, null, referencia, observacion, usuario)));
             } else if (operacion == Operacion.TRASLADO) {
                 String ref = referencia != null ? referencia : recortar(almacen.getNombre() + " → " + destino.getNombre(), 80);
-                hechos.add(toResponse(mover(p, almacen, Tipo.SALIDA, Motivo.TRASLADO_SALIDA, cantidad, null, null, ref,
+                BigDecimal costo = p.getCostoPromedioUnitario();
+                hechos.add(toResponse(mover(p, almacen, Tipo.SALIDA, Motivo.TRASLADO_SALIDA, cantidad, null, null, null, ref,
                         observacion, usuario)));
-                hechos.add(toResponse(mover(p, destino, Tipo.ENTRADA, Motivo.TRASLADO_ENTRADA, cantidad, null, null, ref,
+                hechos.add(toResponse(mover(p, destino, Tipo.ENTRADA, Motivo.TRASLADO_ENTRADA, cantidad, costo, null, null, ref,
                         observacion, usuario)));
             } else {
                 Tipo tipo = operacion == Operacion.ENTRADA ? Tipo.ENTRADA : Tipo.SALIDA;
-                hechos.add(toResponse(mover(p, almacen, tipo, motivo, cantidad, null, compra, referencia, observacion, usuario)));
+                BigDecimal costo = costosIngreso.get(p.getId());
+                if (tipo == Tipo.ENTRADA && (costo == null || costo.signum() <= 0)) {
+                    throw new IllegalArgumentException("Indica el costo unitario de adquisición de " + p.getDescripcion());
+                }
+                hechos.add(toResponse(mover(p, almacen, tipo, motivo, cantidad, costo, null, compra, referencia, observacion, usuario)));
             }
         }
         return hechos;
+    }
+
+    /** Revierte al proveedor todo el ingreso vinculado a una compra, conservando el kardex. */
+    @Transactional
+    public void revertirCompra(Compra compra, String usuario) {
+        List<MovimientoStock> ingresos = movimientoRepository.findByCompraId(compra.getId()).stream()
+                .filter(m -> m.getMotivo() == Motivo.COMPRA && m.getTipo() == Tipo.ENTRADA)
+                .toList();
+        if (ingresos.isEmpty()) return;
+
+        Almacen principal = principal();
+        record Clave(Long productoId, Long almacenId) { }
+        Map<Clave, BigDecimal> cantidades = new LinkedHashMap<>();
+        for (MovimientoStock ingreso : ingresos) {
+            Long almacenId = ingreso.getAlmacen() == null ? principal.getId() : ingreso.getAlmacen().getId();
+            cantidades.merge(new Clave(ingreso.getProducto().getId(), almacenId), ingreso.getCantidad(), BigDecimal::add);
+        }
+        Map<Long, Producto> productos = bloquear(cantidades.keySet().stream().map(Clave::productoId).collect(java.util.stream.Collectors.toSet()));
+        for (Map.Entry<Clave, BigDecimal> e : cantidades.entrySet()) {
+            Producto p = productos.get(e.getKey().productoId());
+            Almacen almacen = almacenRepository.findById(e.getKey().almacenId())
+                    .orElseThrow(() -> new RecursoNoEncontradoException("No existe el almacén " + e.getKey().almacenId()));
+            BigDecimal disponible = stockEn(p, almacen).getStock();
+            if (disponible.compareTo(e.getValue()) < 0) {
+                throw new ReglaNegocioException("No se puede anular la compra " + compra.getNumeroComprobante()
+                        + ": devuelve o restaura primero " + p.getDescripcion() + " en " + almacen.getNombre()
+                        + " (disponible " + texto(disponible) + ", ingreso original " + texto(e.getValue()) + ").");
+            }
+        }
+        String referencia = "Anulación compra " + compra.getNumeroComprobante();
+        for (Map.Entry<Clave, BigDecimal> e : cantidades.entrySet()) {
+            Producto p = productos.get(e.getKey().productoId());
+            Almacen almacen = almacenRepository.findById(e.getKey().almacenId()).orElseThrow();
+            mover(p, almacen, Tipo.SALIDA, Motivo.DEVOLUCION_PROVEEDOR, e.getValue(), null,
+                    null, compra, referencia, "Reverso por anulación de compra", usuario);
+        }
     }
 
     // ---------- Movimientos automáticos (ventas y notas de crédito) ----------
@@ -291,7 +341,7 @@ public class InventarioService {
         }
         String usuario = usuarioActual();
         for (Producto p : productos.values()) {
-            mover(p, almacen, Tipo.SALIDA, Motivo.VENTA, vendido.get(p.getId()), venta, null, venta.getNumeroComprobante(),
+            mover(p, almacen, Tipo.SALIDA, Motivo.VENTA, vendido.get(p.getId()), null, venta, null, venta.getNumeroComprobante(),
                     null, usuario);
         }
     }
@@ -350,7 +400,7 @@ public class InventarioService {
         String usuario = usuarioActual();
         for (Map.Entry<Long, BigDecimal> e : cantidades.entrySet()) {
             Almacen almacen = origen.containsKey(e.getKey()) ? origen.get(e.getKey()) : principal();
-            mover(productos.get(e.getKey()), almacen, Tipo.ENTRADA, motivo, e.getValue(), venta, null, referencia, null, usuario);
+            mover(productos.get(e.getKey()), almacen, Tipo.ENTRADA, motivo, e.getValue(), null, venta, null, referencia, null, usuario);
         }
     }
 
@@ -390,9 +440,15 @@ public class InventarioService {
     }
 
     /* Mueve el stock del producto en un almacén y el total de la empresa. El producto ya está bloqueado. */
-    private MovimientoStock mover(Producto p, Almacen almacen, Tipo tipo, Motivo motivo, BigDecimal cantidad, Venta venta,
+    private MovimientoStock mover(Producto p, Almacen almacen, Tipo tipo, Motivo motivo, BigDecimal cantidad, BigDecimal costoEntrada, Venta venta,
                                   Compra compra, String referencia, String observacion, String usuario) {
         StockAlmacen fila = stockEn(p, almacen);
+        BigDecimal costoPrevio = p.getCostoPromedioUnitario() == null ? BigDecimal.ZERO : p.getCostoPromedioUnitario();
+        BigDecimal costoMovimiento = costoEntrada == null ? costoPrevio : costoEntrada.setScale(4, RoundingMode.HALF_UP);
+        if (tipo == Tipo.ENTRADA && costoEntrada != null && motivo != Motivo.TRASLADO_ENTRADA) {
+            p.setCostoPromedioUnitario(CalculadoraCostoInventario.promedio(p.getStock(), costoPrevio, cantidad, costoEntrada));
+        }
+        BigDecimal costoTotal = CalculadoraCostoInventario.total(cantidad, costoMovimiento);
         BigDecimal saldoAlmacen = (tipo == Tipo.ENTRADA ? fila.getStock().add(cantidad) : fila.getStock().subtract(cantidad))
                 .setScale(3, RoundingMode.HALF_UP);
         BigDecimal saldo = (tipo == Tipo.ENTRADA ? p.getStock().add(cantidad) : p.getStock().subtract(cantidad))
@@ -412,12 +468,20 @@ public class InventarioService {
         m.setSaldo(saldo);
         m.setAlmacen(almacen);
         m.setSaldoAlmacen(saldoAlmacen);
+        m.setCostoUnitario(costoMovimiento);
+        m.setCostoTotal(costoTotal);
         m.setVenta(venta);
         m.setCompra(compra);
         m.setReferencia(referencia);
         m.setObservacion(observacion);
         m.setRegistradoPor(usuario);
-        return movimientoRepository.save(m);
+        MovimientoStock guardado = movimientoRepository.save(m);
+        if (tipo == Tipo.SALIDA && motivo != Motivo.TRASLADO_SALIDA && eventPublisher != null) {
+            eventPublisher.publishEvent(new EventosContables.MovimientoInventarioContabilizableEvent(
+                    guardado.getId(), tipo, motivo, LocalDate.now(reloj), p.getCodigo(), p.getDescripcion(),
+                    guardado.getCantidad(), guardado.getCostoTotal(), referencia, usuario));
+        }
+        return guardado;
     }
 
     private static Motivo motivoDe(MovimientoRequest datos) {
@@ -454,7 +518,7 @@ public class InventarioService {
                 m.getVenta() == null ? null : m.getVenta().getId(), m.getCompra() == null ? null : m.getCompra().getId(),
                 p.getId(), p.getDescripcion(), m.getAlmacen() == null ? null : m.getAlmacen().getId(),
                 m.getAlmacen() == null ? null : m.getAlmacen().getNombre(),
-                m.getSaldoAlmacen() != null ? m.getSaldoAlmacen() : m.getSaldo());
+                m.getSaldoAlmacen() != null ? m.getSaldoAlmacen() : m.getSaldo(), m.getCostoUnitario(), m.getCostoTotal());
     }
 
     // ---------- Almacenes ----------

@@ -6,6 +6,7 @@ import desarrolloWeb.backend.service.PagoService;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.security.core.Authentication;
 
 import java.util.List;
 import java.util.NoSuchElementException;
@@ -21,9 +22,20 @@ public class PagoController {
     }
 
     @PutMapping("/{id}/pagar")
-    public ResponseEntity<?> marcarComoPagado(@PathVariable Long id) {
+    public ResponseEntity<?> marcarComoPagado(@PathVariable Long id, Authentication authentication) {
         try {
-            return ResponseEntity.ok(pagoService.marcarComoPagado(id));
+            return ResponseEntity.ok(pagoService.ejecutar(id, authentication.getName()));
+        } catch (NoSuchElementException e) {
+            return ResponseEntity.status(HttpStatus.NOT_FOUND).body(e.getMessage());
+        } catch (IllegalStateException e) {
+            return ResponseEntity.status(HttpStatus.CONFLICT).body(e.getMessage());
+        }
+    }
+
+    @PutMapping("/{id}/aprobar")
+    public ResponseEntity<?> aprobar(@PathVariable Long id, Authentication authentication) {
+        try {
+            return ResponseEntity.ok(pagoService.aprobar(id, authentication.getName()));
         } catch (NoSuchElementException e) {
             return ResponseEntity.status(HttpStatus.NOT_FOUND).body(e.getMessage());
         } catch (IllegalStateException e) {
@@ -52,7 +64,8 @@ public class PagoController {
 
     @PostMapping
     public ResponseEntity<?> registrar(
-            @RequestBody RegistrarPagoRequest request) {
+            @RequestBody RegistrarPagoRequest request,
+            @RequestHeader(value = "Idempotency-Key", required = false) String clave) {
 
         try {
             Pago creado = pagoService.registrar(
@@ -61,7 +74,8 @@ public class PagoController {
                     request.rucProveedor(),
                     request.concepto(),
                     request.monto(),
-                    request.fechaProgramada()
+                    request.fechaProgramada(),
+                    clave
             );
 
 

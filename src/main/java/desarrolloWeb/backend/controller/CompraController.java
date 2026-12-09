@@ -2,6 +2,7 @@ package desarrolloWeb.backend.controller;
 
 import desarrolloWeb.backend.dto.CompraRequest;
 import desarrolloWeb.backend.dto.CompraResponse;
+import desarrolloWeb.backend.dto.AnularCompraRequest;
 import desarrolloWeb.backend.service.CompraService;
 import jakarta.validation.Valid;
 import org.springframework.http.ResponseEntity;
@@ -11,6 +12,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -34,8 +36,9 @@ public class CompraController {
     @PostMapping
     public ResponseEntity<CompraResponse> registrar(
             @Valid @RequestBody CompraRequest request,
-            @RequestParam(defaultValue = "false") boolean simularError) {
-        CompraResponse creada = compraService.registrar(request, simularError);
+            @RequestParam(defaultValue = "false") boolean simularError,
+            @RequestHeader(value = "Idempotency-Key", required = false) String clave) {
+        CompraResponse creada = compraService.registrar(request, simularError, clave);
         URI location = ServletUriComponentsBuilder.fromCurrentRequestUri()
                 .path("/{id}").buildAndExpand(creada.id()).toUri();
         return ResponseEntity.created(location).body(creada);
@@ -75,8 +78,12 @@ public class CompraController {
     }
 
     @DeleteMapping("/{id}")
-    public ResponseEntity<Void> eliminar(@PathVariable Long id) {
-        compraService.eliminar(id);
-        return ResponseEntity.noContent().build();
+    public ResponseEntity<CompraResponse> eliminar(@PathVariable Long id, @RequestParam String motivo) {
+        return ResponseEntity.ok(compraService.anular(id, motivo));
+    }
+
+    @org.springframework.web.bind.annotation.PatchMapping("/{id}/anular")
+    public ResponseEntity<CompraResponse> anular(@PathVariable Long id, @Valid @RequestBody AnularCompraRequest request) {
+        return ResponseEntity.ok(compraService.anular(id, request.motivo()));
     }
 }

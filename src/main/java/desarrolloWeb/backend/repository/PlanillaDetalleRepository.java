@@ -17,6 +17,9 @@ public interface PlanillaDetalleRepository extends JpaRepository<PlanillaDetalle
             + "AND p.estado = :estado ORDER BY p.anio DESC, p.mes DESC")
     List<PlanillaDetalle> buscarBoletas(@Param("trabajadorId") Long trabajadorId, @Param("estado") EstadoPlanilla estado);
 
+    java.util.Optional<PlanillaDetalle> findByTrabajadorIdAndPlanilla_AnioAndPlanilla_MesAndPlanilla_Estado(
+            Long trabajadorId, Integer anio, Integer mes, EstadoPlanilla estado);
+
     /* Lo ya pagado al trabajador en meses anteriores del mismo año (para proyectar la renta de 5ta) */
     @Query("SELECT d FROM PlanillaDetalle d JOIN d.planilla p WHERE d.trabajadorId = :trabajadorId "
             + "AND p.anio = :anio AND p.mes < :mes AND p.estado = :estado")

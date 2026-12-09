@@ -45,7 +45,7 @@ public final class CotizacionDtos {
     }
 
     /* Al convertir: forma de pago y, si es al crédito, sus cuotas; almacén del que sale la mercadería */
-    public record ConvertirRequest(FormaPago formaPago, @Valid List<VentaRequest.Cuota> cuotas, Long almacenId) {
+    public record ConvertirRequest(FormaPago formaPago, List<VentaRequest.@Valid Cuota> cuotas, Long almacenId) {
     }
 
     public record LineaResponse(int orden, Long productoId, String codigo, String descripcion, String unidad,

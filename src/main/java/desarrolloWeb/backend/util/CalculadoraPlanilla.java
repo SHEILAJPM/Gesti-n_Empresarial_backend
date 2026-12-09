@@ -11,16 +11,13 @@ import java.util.Map;
    UIT, remuneración mínima y remuneración máxima asegurable llegan en Parametros (application.properties). */
 public final class CalculadoraPlanilla {
 
-    public static final BigDecimal TASA_ONP = new BigDecimal("0.1300");
-    public static final BigDecimal APORTE_AFP = new BigDecimal("0.1000");
-    public static final BigDecimal PRIMA_SEGURO_AFP = new BigDecimal("0.0137");
-    public static final BigDecimal TASA_ESSALUD = new BigDecimal("0.0900");
-    /* Comisión sobre la remuneración (flujo) de cada AFP */
-    public static final Map<String, BigDecimal> COMISION_AFP = Map.of(
-            "Habitat", new BigDecimal("0.0147"),
-            "Integra", new BigDecimal("0.0155"),
-            "Prima", new BigDecimal("0.0160"),
-            "Profuturo", new BigDecimal("0.0169"));
+    public static final BigDecimal TASA_ONP = new BigDecimal("0.1300"); // legacy PLE constant
+    public static final BigDecimal APORTE_AFP = new BigDecimal("0.1000"); // legacy PLE constant
+    public static final BigDecimal PRIMA_SEGURO_AFP = new BigDecimal("0.0137"); // legacy PLE constant
+    public static final BigDecimal TASA_ESSALUD = new BigDecimal("0.0900"); // legacy default
+    private static final Map<String, BigDecimal> COMISION_AFP_REFERENCIAL = Map.of(
+            "Habitat", new BigDecimal("0.0147"), "Integra", new BigDecimal("0.0155"),
+            "Prima", new BigDecimal("0.0160"), "Profuturo", new BigDecimal("0.0169"));
 
     /* El mes laboral se cuenta como 30 días */
     public static final int DIAS_MES = 30;
@@ -41,7 +38,17 @@ public final class CalculadoraPlanilla {
 
     /* uit: Unidad Impositiva Tributaria del año · rmv: remuneración mínima vital (base mínima de EsSalud)
        · rma: remuneración máxima asegurable de la SBS (tope de la prima de seguro AFP, cambia cada trimestre) */
-    public record Parametros(BigDecimal uit, BigDecimal rmv, BigDecimal rma) {
+    public record Parametros(BigDecimal uit, BigDecimal rmv, BigDecimal rma, BigDecimal tasaOnp,
+                             BigDecimal aporteAfp, BigDecimal primaAfp, BigDecimal tasaEssalud,
+                             BigDecimal asignacionFamiliar, Map<String, BigDecimal> comisionesFlujo,
+                             Map<String, BigDecimal> comisionesSaldo) {
+        public Parametros(BigDecimal uit, BigDecimal rmv, BigDecimal rma) {
+            this(uit, rmv, rma, TASA_ONP, APORTE_AFP, PRIMA_SEGURO_AFP, TASA_ESSALUD,
+                    new BigDecimal("0.1000"), COMISION_AFP_REFERENCIAL,
+                    Map.of("Habitat", new BigDecimal("0.0125"), "Integra", new BigDecimal("0.0078"),
+                            "Prima", new BigDecimal("0.0125"), "Profuturo", new BigDecimal("0.0068")));
+        }
+
         public static final Parametros REFERENCIALES =
                 new Parametros(new BigDecimal("5500.00"), new BigDecimal("1130.00"), new BigDecimal("12234.34"));
     }
@@ -68,8 +75,16 @@ public final class CalculadoraPlanilla {
     /* Falta injustificada: se pierde el día y la parte proporcional del descanso semanal remunerado
        (1/6 del domingo por cada día de la semana): sueldo / 30 × 7/6 = sueldo × 7 / 180 por falta */
     public static BigDecimal descuentoFaltas(BigDecimal sueldo, int faltas) {
-        return sueldo.multiply(BigDecimal.valueOf(7L * faltas))
-                .divide(BigDecimal.valueOf(180), 2, RoundingMode.HALF_UP);
+        return descuentoFaltas(sueldo, faltas, 6);
+    }
+
+    public static BigDecimal descuentoFaltas(BigDecimal sueldo, int faltas, int diasPorSemana) {
+        if (diasPorSemana != 5 && diasPorSemana != 6) {
+            throw new IllegalArgumentException("La jornada semanal debe ser de 5 o 6 días");
+        }
+        BigDecimal factor = BigDecimal.ONE.add(BigDecimal.ONE.divide(BigDecimal.valueOf(diasPorSemana), 8, RoundingMode.HALF_UP));
+        return sueldo.multiply(factor).multiply(BigDecimal.valueOf(faltas))
+                .divide(BigDecimal.valueOf(DIAS_MES), 2, RoundingMode.HALF_UP);
     }
 
     /* Horas extra del mes (D.S. 007-2002-TR): valor hora = sueldo / 30 / 8.
@@ -119,11 +134,21 @@ public final class CalculadoraPlanilla {
     }
 
     public static BigDecimal tasaPension(String sistema, String afp) {
+        return tasaPension(sistema, afp, "FLUJO");
+    }
+
+    public static BigDecimal tasaPension(String sistema, String afp, String tipoComision) {
+        return tasaPension(sistema, afp, tipoComision, Parametros.REFERENCIALES);
+    }
+
+    public static BigDecimal tasaPension(String sistema, String afp, String tipoComision, Parametros parametros) {
         if ("ONP".equals(sistema)) {
-            return TASA_ONP;
+            return parametros.tasaOnp();
         }
         if ("AFP".equals(sistema)) {
-            return APORTE_AFP.add(PRIMA_SEGURO_AFP).add(comisionAfp(afp));
+            BigDecimal comisionFlujo = tipoComision == null || "FLUJO".equals(tipoComision)
+                    ? comisionAfp(afp, parametros) : BigDecimal.ZERO;
+            return parametros.aporteAfp().add(parametros.primaAfp()).add(comisionFlujo);
         }
         throw new IllegalArgumentException("Sistema de pensiones no registrado");
     }
@@ -147,16 +172,24 @@ public final class CalculadoraPlanilla {
     /* adicionales: sobretiempo y compensación vacacional; son remuneración, así que pagan pensión, EsSalud y renta */
     public static Calculo calcular(BigDecimal sueldo, int diasLaborados, String sistema, String afp, Parametros p,
                                    BigDecimal descuentoAsistencia, BigDecimal adicionales) {
+        return calcular(sueldo, diasLaborados, sistema, afp, "FLUJO", p, descuentoAsistencia, adicionales);
+    }
+
+    public static Calculo calcular(BigDecimal sueldo, int diasLaborados, String sistema, String afp,
+                                   String tipoComision, Parametros p, BigDecimal descuentoAsistencia,
+                                   BigDecimal adicionales) {
         BigDecimal bruto = proporcional(sueldo, diasLaborados).subtract(descuentoAsistencia).max(BigDecimal.ZERO)
                 .add(adicionales).setScale(2, RoundingMode.HALF_UP);
-        BigDecimal tasa = tasaPension(sistema, afp);
+        BigDecimal tasa = tasaPension(sistema, afp, tipoComision, p);
 
         BigDecimal pension;
         if ("AFP".equals(sistema)) {
             // La prima de seguro solo se cobra hasta la remuneración máxima asegurable
             BigDecimal baseSeguro = bruto.min(p.rma());
-            pension = bruto.multiply(APORTE_AFP.add(comisionAfp(afp)))
-                    .add(baseSeguro.multiply(PRIMA_SEGURO_AFP))
+            BigDecimal comisionFlujo = tipoComision == null || "FLUJO".equals(tipoComision)
+                    ? comisionAfp(afp, p) : BigDecimal.ZERO;
+            pension = bruto.multiply(p.aporteAfp().add(comisionFlujo))
+                    .add(baseSeguro.multiply(p.primaAfp()))
                     .setScale(2, RoundingMode.HALF_UP);
         } else {
             pension = bruto.multiply(tasa).setScale(2, RoundingMode.HALF_UP);
@@ -164,7 +197,7 @@ public final class CalculadoraPlanilla {
 
         // EsSalud no se calcula sobre menos que la remuneración mínima (proporcional a los días del mes)
         BigDecimal baseEssalud = bruto.max(proporcional(p.rmv(), diasLaborados));
-        BigDecimal essalud = baseEssalud.multiply(TASA_ESSALUD).setScale(2, RoundingMode.HALF_UP);
+        BigDecimal essalud = baseEssalud.multiply(p.tasaEssalud()).setScale(2, RoundingMode.HALF_UP);
 
         return new Calculo(diasLaborados, bruto, tasa, pension, essalud, BigDecimal.ZERO.setScale(2),
                 bruto.subtract(pension));
@@ -245,11 +278,15 @@ public final class CalculadoraPlanilla {
                 : mensual.multiply(BigDecimal.valueOf(dias)).divide(BigDecimal.valueOf(DIAS_MES), 2, RoundingMode.HALF_UP);
     }
 
-    private static BigDecimal comisionAfp(String afp) {
-        BigDecimal comision = COMISION_AFP.get(afp);
+    public static BigDecimal comisionAfp(String afp, Parametros parametros) {
+        BigDecimal comision = parametros.comisionesFlujo().get(afp);
         if (comision == null) {
             throw new IllegalArgumentException("AFP desconocida: " + afp);
         }
         return comision;
+    }
+
+    public static boolean afpValida(String afp) {
+        return COMISION_AFP_REFERENCIAL.containsKey(afp);
     }
 }

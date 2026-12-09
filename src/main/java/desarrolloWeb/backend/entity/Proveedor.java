@@ -6,6 +6,7 @@ import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
+import jakarta.persistence.Version;
 
 @Entity
 @Table(name = "proveedores")
@@ -14,6 +15,10 @@ public class Proveedor {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
+
+    @Version
+    @Column(nullable = false)
+    private long version;
 
     @Column(nullable = false, unique = true, length = 11)
     private String ruc;
@@ -36,6 +41,7 @@ public class Proveedor {
     public Long getId() {
         return id;
     }
+    public long getVersion() { return version; }
 
     public void setId(Long id) {
         this.id = id;

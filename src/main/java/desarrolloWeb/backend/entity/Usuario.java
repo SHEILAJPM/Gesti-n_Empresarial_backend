@@ -40,6 +40,15 @@ public class Usuario {
     @Column(name = "clave_cambiada_en")
     private LocalDateTime claveCambiadaEn;
 
+    @Column(name = "mfa_habilitado", nullable = false)
+    private boolean mfaHabilitado;
+    @Column(name = "mfa_secreto", length = 255)
+    private String mfaSecreto;
+    @Column(name = "mfa_secreto_pendiente", length = 255)
+    private String mfaSecretoPendiente;
+    @Column(name = "mfa_secreto_pendiente_hasta")
+    private LocalDateTime mfaSecretoPendienteHasta;
+
     public Usuario() {
     }
 
@@ -96,4 +105,13 @@ public class Usuario {
     public void setClaveCambiadaEn(LocalDateTime claveCambiadaEn) {
         this.claveCambiadaEn = claveCambiadaEn;
     }
+
+    public boolean isMfaHabilitado() { return mfaHabilitado; }
+    public void setMfaHabilitado(boolean mfaHabilitado) { this.mfaHabilitado = mfaHabilitado; }
+    public String getMfaSecreto() { return mfaSecreto; }
+    public void setMfaSecreto(String mfaSecreto) { this.mfaSecreto = mfaSecreto; }
+    public String getMfaSecretoPendiente() { return mfaSecretoPendiente; }
+    public void setMfaSecretoPendiente(String mfaSecretoPendiente) { this.mfaSecretoPendiente = mfaSecretoPendiente; }
+    public LocalDateTime getMfaSecretoPendienteHasta() { return mfaSecretoPendienteHasta; }
+    public void setMfaSecretoPendienteHasta(LocalDateTime mfaSecretoPendienteHasta) { this.mfaSecretoPendienteHasta = mfaSecretoPendienteHasta; }
 }

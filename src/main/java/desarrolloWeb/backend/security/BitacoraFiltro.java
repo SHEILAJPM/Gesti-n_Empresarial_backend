@@ -12,6 +12,7 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.util.Set;
 
 /* Registra en la bitácora cada cambio hecho por la API (POST, PUT, PATCH, DELETE) y cada intento de inicio de
@@ -51,9 +52,9 @@ public class BitacoraFiltro extends OncePerRequestFilter {
     /* Solo el nombre de usuario del cuerpo del login (la clave se descarta) */
     private static String usuarioDelLogin(ContentCachingRequestWrapper peticion) {
         try {
-            JsonNode cuerpo = JSON.readTree(peticion.getContentAsByteArray());
+            JsonNode cuerpo = JSON.readTree(new String(peticion.getContentAsByteArray(), StandardCharsets.UTF_8));
             JsonNode usuario = cuerpo == null ? null : cuerpo.get("usuario");
-            return usuario == null ? null : usuario.asText().trim();
+            return usuario == null || !usuario.isString() ? null : usuario.asString().trim();
         } catch (RuntimeException e) {
             return null;
         }

@@ -133,7 +133,7 @@ public class OrdenCompraService {
         List<InventarioDtos.Linea> lineas = o.getItems().stream()
                 .filter(i -> i.getProductoId() != null)
                 .filter(i -> productoRepository.findById(i.getProductoId()).map(Producto::manejaStock).orElse(false))
-                .map(i -> new InventarioDtos.Linea(i.getProductoId(), i.getCantidad()))
+                .map(i -> new InventarioDtos.Linea(i.getProductoId(), i.getCantidad(), i.getCostoUnitario()))
                 .toList();
         if (!lineas.isEmpty()) {
             inventarioService.registrar(new MovimientoRequest(Operacion.ENTRADA, Motivo.COMPRA, compra.id(),

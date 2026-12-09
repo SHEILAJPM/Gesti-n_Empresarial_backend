@@ -13,6 +13,7 @@ import desarrolloWeb.backend.entity.Nota;
 import desarrolloWeb.backend.entity.TipoComprobante;
 import desarrolloWeb.backend.entity.TipoDocumento;
 import desarrolloWeb.backend.entity.TipoNota;
+import desarrolloWeb.backend.entity.TipoSerie;
 import desarrolloWeb.backend.entity.Venta;
 import desarrolloWeb.backend.entity.VentaItem;
 import desarrolloWeb.backend.exception.ReglaNegocioException;
@@ -38,8 +39,6 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyInt;
-import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.lenient;
@@ -56,13 +55,15 @@ class NotaServiceTest {
     @Mock private VentaRepository ventaRepository;
     @Mock private FacturacionService facturacionService;
     @Mock private InventarioService inventarioService;
+    @Mock private CorrelativoService correlativoService;
 
     private NotaService notaService;
     private Venta venta;
 
     @BeforeEach
     void preparar() {
-        notaService = new NotaService(notaRepository, ventaRepository, facturacionService, inventarioService);
+        notaService = new NotaService(notaRepository, ventaRepository, facturacionService, inventarioService,
+                correlativoService);
 
         Cliente cliente = new Cliente("20555666777", "Comercial Lima S.A.C.", TipoDocumento.RUC);
         cliente.setId(2L);
@@ -85,9 +86,8 @@ class NotaServiceTest {
 
         lenient().when(ventaRepository.findById(10L)).thenReturn(Optional.of(venta));
         lenient().when(notaRepository.totalPorVentaYTipo(eq(10L), any())).thenReturn(BigDecimal.ZERO);
-        lenient().when(notaRepository.maximoCorrelativo(anyString(), anyInt())).thenReturn(null);
-        lenient().when(facturacionService.siguienteCorrelativo(anyString(), anyString(), anyInt()))
-                .thenAnswer(inv -> inv.getArgument(2));
+        lenient().when(correlativoService.siguiente(any(TipoSerie.class)))
+                .thenAnswer(inv -> ((TipoSerie) inv.getArgument(0)).getSerie() + "-1");
         lenient().when(notaRepository.save(any(Nota.class))).thenAnswer(inv -> inv.getArgument(0));
     }
 

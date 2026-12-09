@@ -5,7 +5,9 @@ import desarrolloWeb.backend.config.ParametrosPlanilla;
 import desarrolloWeb.backend.entity.Compra;
 import desarrolloWeb.backend.entity.EstadoPlanilla;
 import desarrolloWeb.backend.entity.EstadoVenta;
+import desarrolloWeb.backend.entity.MovimientoStock;
 import desarrolloWeb.backend.entity.Nota;
+import desarrolloWeb.backend.entity.PeriodoTributario;
 import desarrolloWeb.backend.entity.Planilla;
 import desarrolloWeb.backend.entity.PlanillaDetalle;
 import desarrolloWeb.backend.entity.TipoComprobante;
@@ -15,10 +17,16 @@ import desarrolloWeb.backend.entity.Venta;
 import desarrolloWeb.backend.exception.RecursoNoEncontradoException;
 import desarrolloWeb.backend.exception.ReglaNegocioException;
 import desarrolloWeb.backend.repository.CompraRepository;
+import desarrolloWeb.backend.repository.MovimientoStockRepository;
 import desarrolloWeb.backend.repository.NotaRepository;
+import desarrolloWeb.backend.repository.PeriodoTributarioRepository;
 import desarrolloWeb.backend.repository.PlanillaRepository;
 import desarrolloWeb.backend.repository.VentaRepository;
 import desarrolloWeb.backend.util.CalculadoraPlanilla;
+import desarrolloWeb.backend.util.ValidadorRegistrosElectronicos;
+import desarrolloWeb.backend.util.ValidadorRegistrosElectronicos.RegistroCompra;
+import desarrolloWeb.backend.util.ValidadorRegistrosElectronicos.RegistroVenta;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -74,30 +82,57 @@ public class ExportacionSunatService {
     private final NotaRepository notaRepository;
     private final CompraRepository compraRepository;
     private final PlanillaRepository planillaRepository;
+    private final MovimientoStockRepository movimientoStockRepository;
+    private final PeriodoTributarioRepository periodoRepository;
+    private final ParametroNormativoService parametroService;
     private final FacturacionProperties facturacion;
     private final ParametrosPlanilla parametros;
+    private final ValidadorRegistrosElectronicos validador = new ValidadorRegistrosElectronicos();
 
+    @Autowired
     public ExportacionSunatService(VentaRepository ventaRepository, NotaRepository notaRepository,
                                    CompraRepository compraRepository, PlanillaRepository planillaRepository,
+                                   MovimientoStockRepository movimientoStockRepository,
+                                   PeriodoTributarioRepository periodoRepository,
+                                   ParametroNormativoService parametroService,
                                    FacturacionProperties facturacion, ParametrosPlanilla parametros) {
         this.ventaRepository = ventaRepository;
         this.notaRepository = notaRepository;
         this.compraRepository = compraRepository;
         this.planillaRepository = planillaRepository;
+        this.movimientoStockRepository = movimientoStockRepository;
+        this.periodoRepository = periodoRepository;
+        this.parametroService = parametroService;
         this.facturacion = facturacion;
         this.parametros = parametros;
     }
 
-    // ---------- PLE 14.1 Registro de Ventas ----------
+    public ExportacionSunatService(VentaRepository ventaRepository, NotaRepository notaRepository,
+                                   CompraRepository compraRepository, PlanillaRepository planillaRepository,
+                                   FacturacionProperties facturacion, ParametrosPlanilla parametros) {
+        this(ventaRepository, notaRepository, compraRepository, planillaRepository,
+                null, null, null, facturacion, parametros);
+    }
+
+    // ---------- PLE 14.1 Registro de Ventas (solo periodos previos al SIRE o cuando esté habilitado) ----------
 
     @Transactional(readOnly = true)
     public Archivo registroVentas(int anio, int mes) {
+        if (parametroService != null && parametroService.debeBloquearPleRvieRce(anio, mes)) {
+            throw new ReglaNegocioException("El periodo " + anio + "-" + String.format("%02d", mes)
+                    + " está obligado al SIRE (RVIE): exporta desde el módulo SIRE en lugar de PLE 14.1.");
+        }
         YearMonth p = YearMonth.of(anio, mes);
         String periodo = String.format("%d%02d00", anio, mes);
+        List<Venta> ventas = new ArrayList<>(ventaRepository.buscarConClientePorPeriodo(p.atDay(1), p.atEndOfMonth()));
+        ventas.sort(Comparator.comparing(Venta::getFecha).thenComparing(Venta::getNumeroComprobante));
+        List<Nota> notasPeriodo = notaRepository.listarConVenta().stream()
+                .filter(nota -> YearMonth.from(nota.getFecha()).equals(p))
+                .toList();
+        validarVentasParaExportar(anio, mes, ventas, notasPeriodo);
+
         List<String> lineas = new ArrayList<>();
         int n = 0;
-        List<Venta> ventas = new ArrayList<>(ventaRepository.buscarPorPeriodo(p.atDay(1), p.atEndOfMonth()));
-        ventas.sort(Comparator.comparing(Venta::getFecha).thenComparing(Venta::getNumeroComprobante));
         for (Venta v : ventas) {
             n++;
             boolean anulada = v.getEstado() == EstadoVenta.ANULADA;
@@ -109,8 +144,7 @@ public class ExportacionSunatService {
                     "0.00", "0.00", "0.00", "0.00", "0.00", "0.00", "0.00", monto(anulada ? null : v.getMontoTotal()),
                     "PEN", "1.000", SIN_FECHA, "00", "-", "-", "", "", "", anulada ? "2" : "1"));
         }
-        for (Nota nota : notaRepository.listarConVenta()) {
-            if (!YearMonth.from(nota.getFecha()).equals(p)) continue;
+        for (Nota nota : notasPeriodo) {
             n++;
             Venta v = nota.getVenta();
             boolean credito = nota.getTipo() == TipoNota.CREDITO;
@@ -127,16 +161,22 @@ public class ExportacionSunatService {
         return new Archivo(nombrePle(anio, mes, "140100", !lineas.isEmpty()), "text/plain", texto(lineas));
     }
 
-    // ---------- PLE 8.1 Registro de Compras ----------
+    // ---------- PLE 8.1 Registro de Compras (solo periodos previos al SIRE o cuando esté habilitado) ----------
 
     @Transactional(readOnly = true)
     public Archivo registroCompras(int anio, int mes) {
+        if (parametroService != null && parametroService.debeBloquearPleRvieRce(anio, mes)) {
+            throw new ReglaNegocioException("El periodo " + anio + "-" + String.format("%02d", mes)
+                    + " está obligado al SIRE (RCE): exporta desde el módulo SIRE en lugar de PLE 8.1.");
+        }
         YearMonth p = YearMonth.of(anio, mes);
         String periodo = String.format("%d%02d00", anio, mes);
+        List<Compra> compras = new ArrayList<>(compraRepository.buscarConProveedorPorPeriodo(p.atDay(1), p.atEndOfMonth()));
+        compras.sort(Comparator.comparing(Compra::getFecha).thenComparing(Compra::getId));
+        validarComprasParaExportar(anio, mes, compras);
+
         List<String> lineas = new ArrayList<>();
         int n = 0;
-        List<Compra> compras = new ArrayList<>(compraRepository.buscarPorPeriodo(p.atDay(1), p.atEndOfMonth()));
-        compras.sort(Comparator.comparing(Compra::getFecha).thenComparing(Compra::getId));
         for (Compra c : compras) {
             n++;
             String[] sn = serieNumero(c.getNumeroComprobante());
@@ -149,6 +189,38 @@ public class ExportacionSunatService {
         return new Archivo(nombrePle(anio, mes, "080100", !lineas.isEmpty()), "text/plain", texto(lineas));
     }
 
+    // ---------- PLE 12.1 Registro de Inventario Permanente en Unidades Físicas (Kárdex) ----------
+
+    @Transactional(readOnly = true)
+    public Archivo registroKardex(int anio, int mes) {
+        YearMonth p = YearMonth.of(anio, mes);
+        if (parametroService != null
+                && !parametroService.obtenerBooleano(ParametroNormativoService.PLE_KARDEX_OBLIGATORIO, p.atEndOfMonth(), true)) {
+            throw new ReglaNegocioException("La exportación PLE de Kárdex (12.1) está deshabilitada por parámetro normativo.");
+        }
+        if (esPeriodoCerrado(anio, mes)) {
+            throw new ReglaNegocioException("El periodo " + anio + "-" + String.format("%02d", mes) + " está CERRADO.");
+        }
+        String periodo = String.format("%d%02d00", anio, mes);
+        List<MovimientoStock> movimientos = movimientoStockRepository == null ? List.of()
+                : movimientoStockRepository.buscarPorPeriodo(p.atDay(1).atStartOfDay(), p.plusMonths(1).atDay(1).atStartOfDay());
+        List<String> lineas = new ArrayList<>();
+        int n = 0;
+        for (MovimientoStock m : movimientos) {
+            n++;
+            String[] sn = serieNumero(m.getReferencia() == null ? "" : m.getReferencia());
+            String codAlmacen = m.getAlmacen() != null ? recortar(m.getAlmacen().getCodigo(), 4) : "0000";
+            String entrada = m.getTipo() == MovimientoStock.Tipo.ENTRADA ? cantidad(m.getCantidad()) : "0.000";
+            String salida = m.getTipo() == MovimientoStock.Tipo.SALIDA ? cantidad(m.getCantidad()) : "0.000";
+            lineas.add(linea(periodo, "K" + m.getId(), "M" + n, codAlmacen, "9", "01",
+                    recortar(m.getProducto().getCodigo(), 24), "", fecha(m.getFecha().toLocalDate()),
+                    tipoDocKardex(m), sn[0], sn[1], tipoOperacionKardex(m.getMotivo()),
+                    recortar(m.getProducto().getDescripcion(), 80), m.getProducto().getUnidad(),
+                    entrada, salida, "1"));
+        }
+        return new Archivo(nombrePle(anio, mes, "120100", !lineas.isEmpty()), "text/plain", texto(lineas));
+    }
+
     // ---------- PLAME ----------
 
     /* ZIP con .rem, .jor y .snl de la planilla aprobada, listos para "Importar" en el PDT PLAME */
@@ -159,7 +231,8 @@ public class ExportacionSunatService {
         if (planilla.getEstado() != EstadoPlanilla.APROBADA) {
             throw new ReglaNegocioException("Solo se exporta al PLAME una planilla aprobada por Contabilidad");
         }
-        CalculadoraPlanilla.Parametros par = parametros.vigentes();
+        CalculadoraPlanilla.Parametros par = parametros.vigentes(
+                java.time.YearMonth.of(planilla.getAnio(), planilla.getMes()).atEndOfMonth());
         List<String> rem = new ArrayList<>();
         List<String> jor = new ArrayList<>();
         List<String> snl = new ArrayList<>();
@@ -195,8 +268,8 @@ public class ExportacionSunatService {
             } else {
                 // Se separa el descuento AFP en aporte, prima de seguro y comisión (la comisión cierra la suma)
                 BigDecimal bruto = d.getRemuneracionBruta();
-                BigDecimal aporte = bruto.multiply(CalculadoraPlanilla.APORTE_AFP).setScale(2, RoundingMode.HALF_UP);
-                BigDecimal prima = bruto.min(par.rma()).multiply(CalculadoraPlanilla.PRIMA_SEGURO_AFP).setScale(2, RoundingMode.HALF_UP);
+                BigDecimal aporte = bruto.multiply(par.aporteAfp()).setScale(2, RoundingMode.HALF_UP);
+                BigDecimal prima = bruto.min(par.rma()).multiply(par.primaAfp()).setScale(2, RoundingMode.HALF_UP);
                 BigDecimal comision = d.getDescuentoPension().subtract(aporte).subtract(prima).max(BigDecimal.ZERO);
                 rem.add(linea(tipoDoc, doc, APORTE_AFP, monto(aporte), monto(aporte)));
                 rem.add(linea(tipoDoc, doc, PRIMA_SEGURO_AFP, monto(prima), monto(prima)));
@@ -270,6 +343,70 @@ public class ExportacionSunatService {
 
     private static String monto(BigDecimal m) {
         return (m == null ? BigDecimal.ZERO : m).setScale(2, RoundingMode.HALF_UP).toPlainString();
+    }
+
+    private static String cantidad(BigDecimal c) {
+        return (c == null ? BigDecimal.ZERO : c).setScale(3, RoundingMode.HALF_UP).toPlainString();
+    }
+
+    private boolean esPeriodoCerrado(int anio, int mes) {
+        return periodoRepository != null && periodoRepository.findByAnioAndMes(anio, mes)
+                .map(p -> p.getEstado() == PeriodoTributario.Estado.CERRADO)
+                .orElse(false);
+    }
+
+    private void validarVentasParaExportar(int anio, int mes, List<Venta> ventas, List<Nota> notas) {
+        List<RegistroVenta> registros = new ArrayList<>();
+        for (Venta v : ventas) {
+            registros.add(new RegistroVenta(v.getId(), "VENTA",
+                    v.getTipoComprobante() == TipoComprobante.FACTURA ? "01" : "03",
+                    v.getNumeroComprobante(), v.getFecha(), v.getCliente().getDocumento(),
+                    v.getEstado() == EstadoVenta.ANULADA, v.getSunat().getEstado(), v.getBaja().getEstado(),
+                    v.getMontoSinIgv(), v.getIgv(), v.getMontoTotal()));
+        }
+        for (Nota n : notas) {
+            registros.add(new RegistroVenta(n.getId(), "NOTA",
+                    n.getTipo() == TipoNota.CREDITO ? "07" : "08",
+                    n.getNumero(), n.getFecha(), n.getVenta().getCliente().getDocumento(),
+                    false, n.getSunat().getEstado(), null,
+                    n.getMontoSinIgv(), n.getIgv(), n.getMontoTotal()));
+        }
+        var res = validador.validarVentas(registros, esPeriodoCerrado(anio, mes));
+        if (!res.valido()) {
+            throw new ReglaNegocioException("Validación PLE Ventas fallida: " + res.errores().getFirst().mensaje());
+        }
+    }
+
+    private void validarComprasParaExportar(int anio, int mes, List<Compra> compras) {
+        List<RegistroCompra> registros = compras.stream()
+                .map(c -> new RegistroCompra(c.getId(), c.getNumeroComprobante(), c.getFecha(),
+                        c.getProveedor().getRuc(), c.getProveedor().getRazonSocial(),
+                        c.getMontoSinIgv(), c.getIgv(), c.getMontoTotal()))
+                .toList();
+        var res = validador.validarCompras(registros, esPeriodoCerrado(anio, mes));
+        if (!res.valido()) {
+            throw new ReglaNegocioException("Validación PLE Compras fallida: " + res.errores().getFirst().mensaje());
+        }
+    }
+
+    private static String tipoDocKardex(MovimientoStock m) {
+        if (m.getVenta() != null) {
+            return m.getVenta().getTipoComprobante() == TipoComprobante.FACTURA ? "01" : "03";
+        }
+        return m.getCompra() != null ? "01" : "00";
+    }
+
+    private static String tipoOperacionKardex(MovimientoStock.Motivo motivo) {
+        return switch (motivo) {
+            case VENTA -> "01";
+            case COMPRA -> "02";
+            case DEVOLUCION_CLIENTE, ANULACION_VENTA -> "05";
+            case DEVOLUCION_PROVEEDOR -> "06";
+            case TRASLADO_ENTRADA, TRASLADO_SALIDA -> "11";
+            case MERMA -> "13";
+            case SALDO_INICIAL -> "16";
+            default -> "99";
+        };
     }
 
     private static String recortar(String t, int max) {

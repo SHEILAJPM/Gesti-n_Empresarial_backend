@@ -13,6 +13,7 @@ import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -33,9 +34,13 @@ public class VentaController {
         this.ventaService = ventaService;
     }
 
+    /* Idempotency-Key opcional: si llega, reintentar la misma petición no duplica la venta */
     @PostMapping
-    public ResponseEntity<VentaResponse> registrar(@Valid @RequestBody VentaRequest request) {
-        VentaResponse creada = ventaService.registrar(request);
+    public ResponseEntity<VentaResponse> registrar(@Valid @RequestBody VentaRequest request,
+                                                   @RequestHeader(value = "Idempotency-Key", required = false) String clave) {
+        VentaResponse creada = clave == null || clave.isBlank()
+                ? ventaService.registrar(request)
+                : ventaService.registrar(request, clave);
         URI location = ServletUriComponentsBuilder.fromCurrentRequest()
                 .path("/{id}").buildAndExpand(creada.id()).toUri();
         return ResponseEntity.created(location).body(creada);
@@ -44,6 +49,11 @@ public class VentaController {
     @GetMapping
     public ResponseEntity<List<VentaResponse>> listar() {
         return ResponseEntity.ok(ventaService.listarTodas());
+    }
+
+    @GetMapping("/bajas-pendientes")
+    public ResponseEntity<List<VentaResponse>> listarBajasPendientes() {
+        return ResponseEntity.ok(ventaService.listarBajasPendientes());
     }
 
     @GetMapping("/{id}")
@@ -71,6 +81,12 @@ public class VentaController {
     @PatchMapping("/{id}/anular")
     public ResponseEntity<VentaResponse> anular(@PathVariable Long id) {
         return ResponseEntity.ok(ventaService.anular(id));
+    }
+
+    /* Reintenta la comunicación de baja cuando el proveedor estaba caído al anular */
+    @PostMapping("/{id}/reintentar-baja")
+    public ResponseEntity<VentaResponse> reintentarBaja(@PathVariable Long id) {
+        return ResponseEntity.ok(ventaService.reintentarBaja(id));
     }
 
     @GetMapping("/reportes/por-comprobante")

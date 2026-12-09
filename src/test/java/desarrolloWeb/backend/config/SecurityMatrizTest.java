@@ -11,6 +11,7 @@ import desarrolloWeb.backend.repository.ClienteRepository;
 import desarrolloWeb.backend.repository.ProductoRepository;
 import desarrolloWeb.backend.repository.ProveedorRepository;
 import desarrolloWeb.backend.repository.VentaRepository;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -25,6 +26,7 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.httpBasic;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -50,8 +52,37 @@ class SecurityMatrizTest {
     private VentaRepository ventaRepository;
     @Autowired
     private ProductoRepository productoRepository;
+    private final ObjectMapper objectMapper = new ObjectMapper();
 
     private Long ventaId;
+
+    @Test
+    @DisplayName("ARCO · recibe solicitud pública y permite seguimiento con código aleatorio")
+    void arcoRecibeYPermiteSeguimientoPublico() throws Exception {
+        String respuesta = mockMvc.perform(post("/api/privacidad/arco")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"tipoDerecho\":\"ACCESO\",\"titularTipo\":\"DNI\","
+                                + "\"titularDocumento\":\"12345678\",\"titularNombre\":\"Persona de prueba\","
+                                + "\"correoContacto\":\"persona@example.pe\",\"detalleSolicitud\":\"Solicito acceso a mis datos\"}"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.fechaLimiteRespuesta").exists())
+                .andReturn().getResponse().getContentAsString();
+        String codigo = objectMapper.readTree(respuesta).get("codigoSeguimiento").asText();
+        mockMvc.perform(get("/api/privacidad/arco/seguimiento/" + codigo))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.estado").value("RECIBIDA"))
+                .andExpect(jsonPath("$.titularDocumento").doesNotExist())
+                .andExpect(jsonPath("$.datosExportadosJson").doesNotExist());
+    }
+
+    @Test
+    @DisplayName("ARCO · solo Administración y RRHH consultan la bandeja de solicitudes")
+    void arcoProtegeLaBandejaDeTramitacion() throws Exception {
+        mockMvc.perform(get("/api/privacidad/arco").with(httpBasic("rrhh1", "Rrhh123")))
+                .andExpect(status().isOk());
+        mockMvc.perform(get("/api/privacidad/arco").with(user("vendedor1").roles("VENDEDOR")))
+                .andExpect(status().isForbidden());
+    }
 
     @BeforeEach
     void setUp() {
@@ -285,7 +316,7 @@ class SecurityMatrizTest {
 
     private static String ingreso(Long productoId) {
         return "{\"operacion\":\"ENTRADA\",\"motivo\":\"SALDO_INICIAL\",\"lineas\":[{\"productoId\":"
-                + productoId + ",\"cantidad\":12}]}";
+                + productoId + ",\"cantidad\":12,\"costoUnitario\":8.50}]}";
     }
 
     @Test
@@ -315,5 +346,58 @@ class SecurityMatrizTest {
     @DisplayName("RRHH · no ve el inventario → 403")
     void rrhhSinInventario() throws Exception {
         mockMvc.perform(get("/api/inventario").with(httpBasic("rrhh1", "Rrhh123"))).andExpect(status().isForbidden());
+    }
+
+    @Test
+    @DisplayName("Contabilidad consulta el módulo contable; vendedor no tiene acceso")
+    void matrizContabilidad() throws Exception {
+        mockMvc.perform(get("/api/contabilidad/asientos/999")
+                        .with(httpBasic("contabilidad1", "Conta123")))
+                .andExpect(status().isNotFound());
+        mockMvc.perform(get("/api/contabilidad/asientos/999").with(vendedor()))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(post("/api/contabilidad/periodos/2026/3/reabrir")
+                        .with(httpBasic("contabilidad1", "Conta123")))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(get("/api/contabilidad/configuracion/cuentas")
+                        .with(httpBasic("contabilidad1", "Conta123")))
+                .andExpect(status().isOk());
+        mockMvc.perform(post("/api/contabilidad/configuracion/diarios")
+                        .with(httpBasic("contabilidad1", "Conta123"))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"codigo\":\"TEST\",\"nombre\":\"Prueba\"}"))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(get("/api/contabilidad/eventos").with(vendedor()))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    @DisplayName("SIRE y parámetros normativos · Contabilidad consulta y concilia, Admin configura y reabre")
+    void sireYParametrosMatriz() throws Exception {
+        mockMvc.perform(get("/api/tributario/parametros").with(httpBasic("contabilidad1", "Conta123")))
+                .andExpect(status().isOk());
+        mockMvc.perform(post("/api/tributario/parametros").with(httpBasic("contabilidad1", "Conta123"))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"codigo\":\"TEST_PARAM\",\"categoria\":\"TRIBUTARIO\",\"valor\":\"1\",\"tipoDato\":\"NUMERO\",\"descripcion\":\"Prueba\",\"vigenteDesde\":\"2026-01-01\"}"))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(post("/api/tributario/parametros").with(httpBasic("admin", "Admin123"))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"codigo\":\"TEST_PARAM\",\"categoria\":\"TRIBUTARIO\",\"valor\":\"1\",\"tipoDato\":\"NUMERO\",\"descripcion\":\"Prueba\",\"vigenteDesde\":\"2026-01-01\"}"))
+                .andExpect(status().isCreated());
+        mockMvc.perform(get("/api/tributario/sire/validar?anio=2026&mes=3").with(httpBasic("contabilidad1", "Conta123")))
+                .andExpect(status().isOk());
+        mockMvc.perform(get("/api/tributario/sire/validar?anio=2026&mes=3").with(vendedor()))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(post("/api/tributario/sire/periodos/2026/3/reabrir").with(httpBasic("contabilidad1", "Conta123")))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    @DisplayName("Lotes de pago masivo: solo Administración y Contabilidad consultan archivos")
+    void lotesPagoMatriz() throws Exception {
+        mockMvc.perform(get("/api/pagos/lotes").with(httpBasic("contabilidad1", "Conta123")))
+                .andExpect(status().isOk());
+        mockMvc.perform(get("/api/pagos/lotes").with(httpBasic("rrhh1", "Rrhh123")))
+                .andExpect(status().isForbidden());
     }
 }

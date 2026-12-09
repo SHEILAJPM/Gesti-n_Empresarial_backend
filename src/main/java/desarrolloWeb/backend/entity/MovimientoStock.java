@@ -73,10 +73,19 @@ public class MovimientoStock {
     @Column(name = "saldo_almacen", precision = 12, scale = 3)
     private BigDecimal saldoAlmacen;
 
+    @Column(name = "costo_unitario", nullable = false, precision = 14, scale = 4)
+    private BigDecimal costoUnitario = BigDecimal.ZERO;
+    @Column(name = "costo_total", nullable = false, precision = 14, scale = 4)
+    private BigDecimal costoTotal = BigDecimal.ZERO;
+
     public Almacen getAlmacen() { return almacen; }
     public void setAlmacen(Almacen almacen) { this.almacen = almacen; }
     public BigDecimal getSaldoAlmacen() { return saldoAlmacen; }
     public void setSaldoAlmacen(BigDecimal saldoAlmacen) { this.saldoAlmacen = saldoAlmacen; }
+    public BigDecimal getCostoUnitario() { return costoUnitario; }
+    public void setCostoUnitario(BigDecimal costoUnitario) { this.costoUnitario = costoUnitario; }
+    public BigDecimal getCostoTotal() { return costoTotal; }
+    public void setCostoTotal(BigDecimal costoTotal) { this.costoTotal = costoTotal; }
 
     @Column(nullable = false)
     private LocalDateTime fecha;

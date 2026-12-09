@@ -6,6 +6,7 @@ import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
+import jakarta.persistence.Version;
 
 import java.math.BigDecimal;
 
@@ -17,6 +18,10 @@ public class Producto {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
+
+    @Version
+    @Column(nullable = false)
+    private long version;
 
     @Column(nullable = false, unique = true, length = 30)
     private String codigo;
@@ -41,6 +46,9 @@ public class Producto {
     @Column(name = "stock_minimo", nullable = false, precision = 12, scale = 3)
     private BigDecimal stockMinimo = BigDecimal.ZERO;
 
+    @Column(name = "costo_promedio_unitario", nullable = false, precision = 14, scale = 4)
+    private BigDecimal costoPromedioUnitario = BigDecimal.ZERO;
+
     /* Los servicios no se almacenan */
     /* Código de barras de fábrica (EAN/UPC); null = la etiqueta usa el código interno */
     @Column(name = "codigo_barras", length = 30, unique = true)
@@ -57,8 +65,11 @@ public class Producto {
     public void setStock(BigDecimal stock) { this.stock = stock; }
     public BigDecimal getStockMinimo() { return stockMinimo; }
     public void setStockMinimo(BigDecimal stockMinimo) { this.stockMinimo = stockMinimo; }
+    public BigDecimal getCostoPromedioUnitario() { return costoPromedioUnitario; }
+    public void setCostoPromedioUnitario(BigDecimal costoPromedioUnitario) { this.costoPromedioUnitario = costoPromedioUnitario; }
 
     public Long getId() { return id; }
+    public long getVersion() { return version; }
     public void setId(Long id) { this.id = id; }
     public String getCodigo() { return codigo; }
     public void setCodigo(String codigo) { this.codigo = codigo; }

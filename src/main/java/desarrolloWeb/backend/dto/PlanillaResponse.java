@@ -38,6 +38,7 @@ public record PlanillaResponse(
             String area,
             LocalDate fechaIngreso,
             BigDecimal sueldoBase,
+            BigDecimal asignacionFamiliar,
             Integer diasLaborados,
             BigDecimal remuneracionBruta,
             String sistemaPension,
@@ -63,7 +64,7 @@ public record PlanillaResponse(
 
         public static Detalle de(PlanillaDetalle d, String estadoPago) {
             return new Detalle(d.getId(), d.getTrabajadorId(), d.getNombres(), d.getDocumentoIdentidad(), d.getCargo(),
-                    d.getArea(), d.getFechaIngreso(), d.getSueldoBase(), d.getDiasLaborados(), d.getRemuneracionBruta(),
+                    d.getArea(), d.getFechaIngreso(), d.getSueldoBase(), d.getAsignacionFamiliar(), d.getDiasLaborados(), d.getRemuneracionBruta(),
                     d.getSistemaPension(), d.getAfp(), d.getTasaPension(), d.getDescuentoPension(), d.getEssalud(),
                     d.getRentaQuinta(), d.getNeto(), d.getPagoId(), estadoPago, d.getFaltas(), d.getDiasSinGoce(),
                     d.getMinutosTardanza(), d.getDescuentoInasistencias(), d.getDescuentoTardanzas(),

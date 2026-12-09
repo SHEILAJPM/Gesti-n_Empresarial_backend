@@ -64,7 +64,7 @@ class ModulosComercialesTest {
         proveedorRepository.save(new Proveedor("20123456789", "Distribuidora ACME S.A.C.", null));
         // 50 en el almacén principal
         json(post("/api/inventario/movimientos"), "admin", "Admin123",
-                "{\"operacion\":\"ENTRADA\",\"motivo\":\"SALDO_INICIAL\",\"lineas\":[{\"productoId\":" + papel.getId() + ",\"cantidad\":50}]}");
+                "{\"operacion\":\"ENTRADA\",\"motivo\":\"SALDO_INICIAL\",\"lineas\":[{\"productoId\":" + papel.getId() + ",\"cantidad\":50,\"costoUnitario\":8.50}]}");
     }
 
     private String json(MockHttpServletRequestBuilder req, String usuario, String clave, String cuerpo) throws Exception {
@@ -120,6 +120,47 @@ class ModulosComercialesTest {
         // Con stock no se puede desactivar
         mvc.perform(patch("/api/almacenes/" + callaoId + "/estado?activo=false").with(httpBasic("admin", "Admin123")))
                 .andExpect(status().isConflict());
+    }
+
+    @Test
+    @DisplayName("Idempotencia: la misma Idempotency-Key no duplica la venta ni descuenta el stock dos veces")
+    void idempotenciaDeVenta() throws Exception {
+        String cuerpo = "{\"documentoCliente\":\"20555666777\",\"fecha\":\"" + HOY
+                + "\",\"items\":[{\"productoId\":" + papel.getId()
+                + ",\"codigo\":\"PAP-01\",\"descripcion\":\"Papel A4\",\"unidad\":\"NIU\",\"cantidad\":5,"
+                + "\"valorUnitario\":10.00}]}";
+
+        String primera = mvc.perform(post("/api/ventas").with(httpBasic("admin", "Admin123"))
+                        .header("Idempotency-Key", "e2e-idem-1")
+                        .contentType(MediaType.APPLICATION_JSON).content(cuerpo))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+
+        // Reintento exacto (por ejemplo, tras un timeout): misma venta, sin segundo descuento de stock
+        String repetida = mvc.perform(post("/api/ventas").with(httpBasic("admin", "Admin123"))
+                        .header("Idempotency-Key", "e2e-idem-1")
+                        .contentType(MediaType.APPLICATION_JSON).content(cuerpo))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+        assertThat(id(repetida)).isEqualTo(id(primera));
+
+        mvc.perform(get("/api/inventario").with(httpBasic("admin", "Admin123")))
+                .andExpect(jsonPath("$[?(@.codigo == 'PAP-01')].stock").value(45.0));
+
+        // La misma clave con otro cuerpo se rechaza: no es un reintento, es otra operación
+        mvc.perform(post("/api/ventas").with(httpBasic("admin", "Admin123"))
+                        .header("Idempotency-Key", "e2e-idem-1")
+                        .contentType(MediaType.APPLICATION_JSON).content(cuerpo.replace("\"cantidad\":5", "\"cantidad\":6")))
+                .andExpect(status().isConflict());
+
+        // Una clave distinta sí crea otra venta
+        mvc.perform(post("/api/ventas").with(httpBasic("admin", "Admin123"))
+                        .header("Idempotency-Key", "e2e-idem-2")
+                        .contentType(MediaType.APPLICATION_JSON).content(cuerpo))
+                .andExpect(status().isCreated());
+
+        mvc.perform(get("/api/inventario").with(httpBasic("admin", "Admin123")))
+                .andExpect(jsonPath("$[?(@.codigo == 'PAP-01')].stock").value(40.0));
     }
 
     private String venta(String numero, int cantidad, String almacenId) {
@@ -235,16 +276,78 @@ class ModulosComercialesTest {
     }
 
     @Test
-    @DisplayName("PLE: el Registro de Ventas 14.1 trae 35 campos por comprobante y el nombre oficial")
+    @DisplayName("PLE / SIRE: bloquea PLE 14.1 en periodo SIRE, exporta PLE 14.1 pre-SIRE y PLE Kárdex 12.1, y concilia SIRE")
     void ple() throws Exception {
-        mvc.perform(post("/api/ventas").with(httpBasic("admin", "Admin123")).contentType(MediaType.APPLICATION_JSON)
-                .content(venta("F001-960", 1, "null"))).andExpect(status().isCreated());
-        var respuesta = mvc.perform(get("/api/tributario/ple/ventas?anio=" + HOY.getYear() + "&mes=" + HOY.getMonthValue())
+        String creada = mvc.perform(post("/api/ventas").with(httpBasic("admin", "Admin123")).contentType(MediaType.APPLICATION_JSON)
+                        .content(venta("F001-960", 1, "null"))).andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+        String numero = creada.replaceAll("^.*\"numeroComprobante\":\"([^\"]+)\".*$", "$1");
+        int anio = HOY.getYear();
+        int mes = HOY.getMonthValue();
+
+        // Periodo >= 2026-01 está obligado al SIRE: PLE 14.1 / 8.1 devuelve 409
+        mvc.perform(get("/api/tributario/ple/ventas?anio=" + anio + "&mes=" + mes)
+                        .with(httpBasic("contabilidad1", "Conta123")))
+                .andExpect(status().isConflict());
+
+        // Periodo previo a la obligatoriedad SIRE (2025-12): PLE 14.1 sigue disponible con formato oficial
+        var preSire = mvc.perform(get("/api/tributario/ple/ventas?anio=2025&mes=12")
                         .with(httpBasic("contabilidad1", "Conta123")))
                 .andExpect(status().isOk()).andReturn().getResponse();
-        String linea = respuesta.getContentAsString().lines().filter(l -> l.contains("F001|960")).findFirst().orElseThrow();
-        assertThat(linea.split("\\|", -1)).hasSize(36);
-        assertThat(respuesta.getHeader("Content-Disposition")).contains("LE20000000001").contains("140100");
+        assertThat(preSire.getHeader("Content-Disposition")).contains("LE2000000000120251200140100");
+
+        // PLE Kárdex 12.1 sigue vigente y exporta los movimientos del almacén
+        var kardex = mvc.perform(get("/api/tributario/ple/kardex?anio=" + anio + "&mes=" + mes)
+                        .with(httpBasic("contabilidad1", "Conta123")))
+                .andExpect(status().isOk()).andReturn().getResponse();
+        assertThat(kardex.getHeader("Content-Disposition")).contains("120100");
+        assertThat(kardex.getContentAsString()).contains("PAP-01");
+
+        // Flujo SIRE: validar -> generar propuesta RVIE & RCE -> descargar reemplazo ZIP -> conciliar -> cerrar periodo
+        mvc.perform(get("/api/tributario/sire/validar?anio=" + anio + "&mes=" + mes)
+                        .with(httpBasic("contabilidad1", "Conta123")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.sireObligatorio").value(true))
+                .andExpect(jsonPath("$.validoVentas").value(true));
+
+        String rvie = mvc.perform(post("/api/tributario/sire/propuestas/generar")
+                        .with(httpBasic("contabilidad1", "Conta123"))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"anio\":" + anio + ",\"mes\":" + mes + ",\"registro\":\"RVIE\"}"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.cantidadDiferencias").value(0))
+                .andReturn().getResponse().getContentAsString();
+        String rvieId = id(rvie);
+
+        var zipResp = mvc.perform(get("/api/tributario/sire/reemplazo?anio=" + anio + "&mes=" + mes + "&registro=RVIE")
+                        .with(httpBasic("contabilidad1", "Conta123")))
+                .andExpect(status().isOk()).andReturn().getResponse();
+        assertThat(zipResp.getHeader("Content-Disposition")).contains("140400021");
+        assertThat(numero).isNotBlank();
+
+        String rce = mvc.perform(post("/api/tributario/sire/propuestas/generar")
+                        .with(httpBasic("contabilidad1", "Conta123"))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"anio\":" + anio + ",\"mes\":" + mes + ",\"registro\":\"RCE\"}"))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+        String rceId = id(rce);
+
+        mvc.perform(post("/api/tributario/sire/propuestas/" + rvieId + "/conciliar")
+                        .with(httpBasic("contabilidad1", "Conta123")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.estado").value("CONCILIADA"));
+        mvc.perform(post("/api/tributario/sire/propuestas/" + rceId + "/conciliar")
+                        .with(httpBasic("contabilidad1", "Conta123")))
+                .andExpect(status().isOk());
+
+        mvc.perform(post("/api/tributario/sire/periodos/" + anio + "/" + mes + "/cerrar")
+                        .with(httpBasic("contabilidad1", "Conta123"))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"observacion\":\"Cierre mensual SIRE\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.estado").value("CERRADO"));
+
         mvc.perform(get("/api/tributario/ple/ventas?anio=2026&mes=1").with(httpBasic("rrhh1", "Rrhh123")))
                 .andExpect(status().isForbidden());
     }

@@ -10,6 +10,7 @@ import org.springframework.data.repository.query.Param;
 
 import java.util.List;
 import java.util.Optional;
+import java.time.LocalDate;
 
 public interface TrabajadorRepository extends JpaRepository<Trabajador, Long> {
 
@@ -24,4 +25,6 @@ public interface TrabajadorRepository extends JpaRepository<Trabajador, Long> {
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT t FROM Trabajador t WHERE t.id = :id")
     Optional<Trabajador> bloquear(@Param("id") Long id);
+
+    List<Trabajador> findByEstadoAndFinContratoBetween(String estado, LocalDate desde, LocalDate hasta);
 }

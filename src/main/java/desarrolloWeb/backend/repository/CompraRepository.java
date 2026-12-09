@@ -16,10 +16,16 @@ public interface CompraRepository extends JpaRepository<Compra, Long> {
     List<Compra> listarConProveedor();
 
     /* Compras desde una fecha, con su proveedor, para vincular ingresos al almacén */
-    @Query("SELECT c FROM Compra c JOIN FETCH c.proveedor WHERE c.fecha >= :desde ORDER BY c.fecha DESC, c.id DESC")
+    @Query("SELECT c FROM Compra c JOIN FETCH c.proveedor WHERE c.fecha >= :desde AND c.anulada = false ORDER BY c.fecha DESC, c.id DESC")
     List<Compra> recientesConProveedor(@Param("desde") LocalDate desde);
 
-    Optional<Compra> findByProveedorIdAndNumeroComprobante(Long proveedorId, String numeroComprobante);
+    @Query("SELECT c FROM Compra c WHERE c.proveedor.id = :proveedorId AND c.numeroComprobante = :numero AND c.anulada = false")
+    Optional<Compra> findByProveedorIdAndNumeroComprobante(@Param("proveedorId") Long proveedorId,
+                                                           @Param("numero") String numeroComprobante);
+
+    @Query("SELECT c FROM Compra c WHERE c.anulada = true AND c.anuladaEn >= :desde AND c.anuladaEn < :hastaExclusivo")
+    List<Compra> buscarAnuladasPorFecha(@Param("desde") java.time.LocalDateTime desde,
+                                        @Param("hastaExclusivo") java.time.LocalDateTime hastaExclusivo);
 
     @Query("""
             SELECT c
@@ -37,6 +43,16 @@ public interface CompraRepository extends JpaRepository<Compra, Long> {
             """)
     List<Compra> buscarPorPeriodo(@Param("desde") LocalDate desde,
                                   @Param("hasta") LocalDate hasta);
+
+    @Query("""
+            SELECT c
+            FROM Compra c
+            JOIN FETCH c.proveedor
+            WHERE c.fecha BETWEEN :desde AND :hasta
+            ORDER BY c.fecha ASC, c.id ASC
+            """)
+    List<Compra> buscarConProveedorPorPeriodo(@Param("desde") LocalDate desde,
+                                              @Param("hasta") LocalDate hasta);
 
     @Query("""
             SELECT COUNT(c)

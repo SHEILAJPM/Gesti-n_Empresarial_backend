@@ -17,6 +17,7 @@ public interface MovimientoStockRepository extends JpaRepository<MovimientoStock
     List<MovimientoStock> findByVentaId(Long ventaId);
 
     boolean existsByCompraId(Long compraId);
+    List<MovimientoStock> findByCompraId(Long compraId);
 
     /* Fecha del último movimiento de cada producto: [productoId, fecha] */
     @Query("SELECT m.producto.id, MAX(m.fecha) FROM MovimientoStock m GROUP BY m.producto.id")
@@ -25,4 +26,14 @@ public interface MovimientoStockRepository extends JpaRepository<MovimientoStock
     /* Compras que ya tienen un ingreso al almacén */
     @Query("SELECT DISTINCT m.compra.id FROM MovimientoStock m WHERE m.compra.id IN :ids")
     List<Long> comprasIngresadas(@Param("ids") Collection<Long> ids);
+
+    @Query("""
+            SELECT m FROM MovimientoStock m
+            JOIN FETCH m.producto
+            LEFT JOIN FETCH m.almacen
+            WHERE m.fecha >= :desde AND m.fecha < :hastaExclusivo
+            ORDER BY m.fecha ASC, m.id ASC
+            """)
+    List<MovimientoStock> buscarPorPeriodo(@Param("desde") java.time.LocalDateTime desde,
+                                           @Param("hastaExclusivo") java.time.LocalDateTime hastaExclusivo);
 }

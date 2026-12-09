@@ -24,9 +24,8 @@ public record VentaRequest(
                 message = "El documento debe ser un DNI de 8 dígitos o un RUC de 11 dígitos")
         String documentoCliente,
 
-        @NotBlank(message = "El número de comprobante es obligatorio")
-        @Pattern(regexp = "^[FB]\\d{3}-\\d{1,10}$",
-                message = "El comprobante debe tener el formato F001-123 o B001-123")
+        /* Opcional y obsoleto: el servidor asigna el correlativo desde series_comprobante y lo ignora.
+           Se mantiene en el DTO para no romper a los clientes anteriores. */
         String numeroComprobante,
 
         @Positive(message = "El monto sin IGV debe ser mayor a cero")
@@ -38,15 +37,13 @@ public record VentaRequest(
         @PastOrPresent(message = "La fecha no puede ser futura")
         LocalDate fecha,
 
-        @Valid
         @Size(max = 100, message = "Un comprobante admite hasta 100 líneas")
-        List<Item> items,
+        List<@Valid Item> items,
 
         FormaPago formaPago,
 
-        @Valid
         @Size(max = 36, message = "Hasta 36 cuotas")
-        List<Cuota> cuotas,
+        List<@Valid Cuota> cuotas,
 
         @Size(max = 250, message = "Las observaciones no pueden superar 250 caracteres")
         String observaciones,

@@ -1,5 +1,7 @@
 package desarrolloWeb.backend.repository;
 
+import desarrolloWeb.backend.entity.EstadoBaja;
+import desarrolloWeb.backend.entity.EstadoSunat;
 import desarrolloWeb.backend.entity.EstadoVenta;
 import desarrolloWeb.backend.entity.TipoComprobante;
 import desarrolloWeb.backend.entity.Venta;
@@ -7,12 +9,20 @@ import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
+import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.util.Collection;
 import java.util.List;
 
 public interface VentaRepository extends JpaRepository<Venta, Long> {
 
-    boolean existsByNumeroComprobante(String numeroComprobante);
+    /* SUM/COUNT en la base; el promedio se divide con BigDecimal en PromedioMonetario (nunca Double) */
+    interface ResumenMonto {
+        BigDecimal getTotal();
+
+        Long getCantidad();
+    }
 
     /* Listado con el cliente en la misma consulta: sin esto se hace una consulta por venta (lento con Neon) */
     @Query("SELECT v FROM Venta v JOIN FETCH v.cliente")
@@ -45,6 +55,16 @@ public interface VentaRepository extends JpaRepository<Venta, Long> {
             """)
     List<Venta> buscarPorPeriodo(@Param("desde") LocalDate desde,
                                  @Param("hasta") LocalDate hasta);
+
+    @Query("""
+            SELECT v
+            FROM Venta v
+            JOIN FETCH v.cliente
+            WHERE v.fecha BETWEEN :desde AND :hasta
+            ORDER BY v.fecha ASC, v.numeroComprobante ASC
+            """)
+    List<Venta> buscarConClientePorPeriodo(@Param("desde") LocalDate desde,
+                                           @Param("hasta") LocalDate hasta);
 
     @Query("""
             SELECT v
@@ -84,12 +104,41 @@ public interface VentaRepository extends JpaRepository<Venta, Long> {
     Long contarPorCliente(@Param("clienteId") Long clienteId);
 
     @Query("""
-            SELECT AVG(v.montoSinIgv)
+            SELECT SUM(v.montoSinIgv) AS total, COUNT(v) AS cantidad
             FROM Venta v
             WHERE v.estado = :estado
               AND v.fecha BETWEEN :desde AND :hasta
             """)
-    Double promedioMontoSinIgv(@Param("estado") EstadoVenta estado,
-                               @Param("desde") LocalDate desde,
-                               @Param("hasta") LocalDate hasta);
+    ResumenMonto resumirMontoSinIgv(@Param("estado") EstadoVenta estado,
+                                    @Param("desde") LocalDate desde,
+                                    @Param("hasta") LocalDate hasta);
+
+    /* Ventas anuladas cuya baja a SUNAT quedó pendiente o falló: las recoge el reintento programado */
+    @Query("""
+            SELECT v.id
+            FROM Venta v
+            WHERE v.baja.estado IN :estados
+              AND v.sunat.estado = :sunat
+            ORDER BY v.id
+            """)
+    List<Long> idsConBajaEn(@Param("estados") Collection<EstadoBaja> estados,
+                            @Param("sunat") EstadoSunat sunat);
+
+    @Query("""
+            SELECT v.id FROM Venta v
+            WHERE v.baja.estado IN :estados AND v.sunat.estado = :sunat
+              AND (v.baja.fechaSiguienteIntento IS NULL OR v.baja.fechaSiguienteIntento <= :ahora)
+            ORDER BY v.id
+            """)
+    List<Long> idsConBajaVencida(@Param("estados") Collection<EstadoBaja> estados,
+                                 @Param("sunat") EstadoSunat sunat,
+                                 @Param("ahora") LocalDateTime ahora);
+
+    @Query("""
+            SELECT v FROM Venta v JOIN FETCH v.cliente
+            WHERE v.baja.estado IN :estados AND v.sunat.estado = :sunat
+            ORDER BY v.fecha DESC, v.id DESC
+            """)
+    List<Venta> listarBajasPendientes(@Param("estados") Collection<EstadoBaja> estados,
+                                      @Param("sunat") EstadoSunat sunat);
 }

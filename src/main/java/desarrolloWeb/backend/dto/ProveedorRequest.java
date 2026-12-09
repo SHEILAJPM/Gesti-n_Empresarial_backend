@@ -16,5 +16,7 @@ public record ProveedorRequest(
         String razonSocial,
 
         @Size(max = 200, message = "La dirección no puede superar 200 caracteres")
-        String direccion) {
+        String direccion,
+        Long version) {
+    public ProveedorRequest(String ruc, String razonSocial, String direccion) { this(ruc, razonSocial, direccion, null); }
 }

@@ -55,6 +55,9 @@ public class PlanillaService {
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private CorreoService correo;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private DerechohabienteService derechohabienteService;
+
     public PlanillaService(PlanillaRepository planillaRepository, TrabajadorRepository trabajadorRepository,
                            PagoRepository pagoRepository, PagoService pagoService,
                            PlanillaDetalleRepository detalleRepository, ParametrosPlanilla parametros,
@@ -192,7 +195,7 @@ public class PlanillaService {
         if (t.getSistemaPension() == null) {
             return "sin sistema de pensiones";
         }
-        if ("AFP".equals(t.getSistemaPension()) && !CalculadoraPlanilla.COMISION_AFP.containsKey(t.getAfp())) {
+        if ("AFP".equals(t.getSistemaPension()) && !CalculadoraPlanilla.afpValida(t.getAfp())) {
             return "sin AFP registrada";
         }
         return null;
@@ -200,7 +203,10 @@ public class PlanillaService {
 
     private PlanillaDetalle crearDetalle(Trabajador t, int dias, YearMonth periodo, boolean descontarAsistencia,
                                          List<Ausencia> ausencias) {
-        CalculadoraPlanilla.Parametros p = parametros.vigentes();
+        CalculadoraPlanilla.Parametros p = parametros.vigentes(periodo.atEndOfMonth());
+        BigDecimal asignacionFamiliar = derechohabienteService == null ? BigDecimal.ZERO.setScale(2)
+                : derechohabienteService.asignacionFamiliar(t.getId(), periodo.atEndOfMonth(), p);
+        BigDecimal remuneracionMensual = t.getSueldo().add(asignacionFamiliar);
         int faltas = 0;
         int sinGoce = 0;
         int minutosTarde = 0;
@@ -217,17 +223,18 @@ public class PlanillaService {
             // Nunca se descuenta más de lo que se paga en el mes
             int faltasDesc = Math.min(dias, faltas);
             int sinGoceDesc = Math.min(dias - faltasDesc, sinGoce);
-            BigDecimal pagable = CalculadoraPlanilla.descuentoDias(t.getSueldo(), dias);
-            descInasistencias = CalculadoraPlanilla.descuentoFaltas(t.getSueldo(), faltasDesc)
-                    .add(CalculadoraPlanilla.descuentoDias(t.getSueldo(), sinGoceDesc)).min(pagable);
-            descTardanzas = CalculadoraPlanilla.descuentoTardanza(t.getSueldo(), minutosTarde)
+            BigDecimal pagable = CalculadoraPlanilla.descuentoDias(remuneracionMensual, dias);
+            descInasistencias = CalculadoraPlanilla.descuentoFaltas(remuneracionMensual, faltasDesc,
+                            t.getDiasPorSemana() == null ? 5 : t.getDiasPorSemana())
+                    .add(CalculadoraPlanilla.descuentoDias(remuneracionMensual, sinGoceDesc)).min(pagable);
+            descTardanzas = CalculadoraPlanilla.descuentoTardanza(remuneracionMensual, minutosTarde)
                     .min(pagable.subtract(descInasistencias));
         }
-        CalculadoraPlanilla.Sobretiempo sobretiempo = CalculadoraPlanilla.sobretiempo(t.getSueldo(),
+        CalculadoraPlanilla.Sobretiempo sobretiempo = CalculadoraPlanilla.sobretiempo(remuneracionMensual,
                 sobretiempoService.horasDelMes(t.getId(), periodo));
         BigDecimal compensacion = acuerdoService.compensacionDelMes(t.getId(), periodo).setScale(2);
-        CalculadoraPlanilla.Calculo base = CalculadoraPlanilla.calcular(t.getSueldo(), dias, t.getSistemaPension(),
-                t.getAfp(), p, descInasistencias.add(descTardanzas), sobretiempo.total().add(compensacion));
+        CalculadoraPlanilla.Calculo base = CalculadoraPlanilla.calcular(remuneracionMensual, dias, t.getSistemaPension(),
+                t.getAfp(), t.getTipoComisionAfp(), p, descInasistencias.add(descTardanzas), sobretiempo.total().add(compensacion));
 
         // Renta de 5ta: se proyecta el año con lo ya pagado en planillas aprobadas de meses anteriores
         List<PlanillaDetalle> anteriores = detalleRepository.buscarAnterioresDelAnio(
@@ -237,7 +244,7 @@ public class PlanillaService {
         Map<Integer, BigDecimal> retenido = anteriores.stream().collect(Collectors.toMap(
                 d -> d.getPlanilla().getMes(), PlanillaDetalle::getRentaQuinta, BigDecimal::add));
         BigDecimal renta = CalculadoraPlanilla.retencionQuinta(periodo.getMonthValue(), base.remuneracionBruta(),
-                t.getSueldo(), percibido, retenido, p);
+                remuneracionMensual, percibido, retenido, p);
         CalculadoraPlanilla.Calculo c = base.conRentaQuinta(renta);
         DescuentoProgramadoService.Aplicacion programados = descuentoService.aplicar(t.getId(), periodo, c.neto());
         PlanillaDetalle d = new PlanillaDetalle();
@@ -248,6 +255,8 @@ public class PlanillaService {
         d.setArea(t.getArea());
         d.setFechaIngreso(t.getFechaIngreso());
         d.setSueldoBase(t.getSueldo());
+        d.setAsignacionFamiliar(dias >= CalculadoraPlanilla.DIAS_MES ? asignacionFamiliar
+                : asignacionFamiliar.multiply(BigDecimal.valueOf(dias)).divide(BigDecimal.valueOf(CalculadoraPlanilla.DIAS_MES), 2, java.math.RoundingMode.HALF_UP));
         d.setDiasLaborados(c.diasLaborados());
         d.setRemuneracionBruta(c.remuneracionBruta());
         d.setSistemaPension(t.getSistemaPension());

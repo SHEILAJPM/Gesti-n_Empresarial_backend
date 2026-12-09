@@ -8,6 +8,8 @@ import desarrolloWeb.backend.entity.Guia;
 import desarrolloWeb.backend.util.MotivoTraslado;
 import desarrolloWeb.backend.dto.RespuestaFacturacion;
 import desarrolloWeb.backend.entity.ComprobanteSunat;
+import desarrolloWeb.backend.entity.ComunicacionBaja;
+import desarrolloWeb.backend.entity.EstadoBaja;
 import desarrolloWeb.backend.entity.EstadoSunat;
 import desarrolloWeb.backend.entity.FormaPago;
 import desarrolloWeb.backend.entity.Nota;
@@ -20,6 +22,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
 import java.time.LocalDateTime;
+import java.time.Duration;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.function.Supplier;
@@ -32,6 +35,7 @@ public class FacturacionService {
 
     private static final Logger log = LoggerFactory.getLogger(FacturacionService.class);
     private static final String DESCRIPCION_ITEM = "Venta de bienes y/o servicios";
+    private static final String MOTIVO_ANULACION = "Anulación de la operación";
 
     private final FacturacionElectronica proveedor;
     private final FacturacionProperties propiedades;
@@ -166,18 +170,65 @@ public class FacturacionService {
         }
     }
 
-    /* Comunicación de baja: solo aplica a comprobantes aceptados */
-    public void anular(Venta venta, String motivo) {
+    /* Comunicación de baja: solo aplica a comprobantes aceptados. Nunca lanza por un fallo del proveedor:
+       deja la baja en ERROR (o PENDIENTE) para que se reintente sin deshacer la anulación local. */
+    public EstadoBaja anular(Venta venta, String motivo) {
         ComprobanteSunat c = venta.getSunat();
         if (c.getEstado() != EstadoSunat.ACEPTADO || c.getDocumentId() == null) {
-            return;
+            ComunicacionBaja baja = venta.getBaja();
+            baja.setEstado(EstadoBaja.NO_REQUERIDA);
+            baja.setFechaSiguienteIntento(null);
+            baja.setMensaje("El comprobante no fue aceptado por SUNAT; no requiere comunicación de baja.");
+            return baja.getEstado();
         }
+        return enviarBaja(venta, motivo);
+    }
+
+    /* Reintenta una baja pendiente o en error. Si ya fue aceptada no vuelve a llamar al proveedor. */
+    public EstadoBaja reintentarBaja(Venta venta) {
+        ComunicacionBaja baja = venta.getBaja();
+        if (baja.getEstado() == EstadoBaja.ACEPTADA) {
+            return baja.getEstado();
+        }
+        ComprobanteSunat c = venta.getSunat();
+        if (c.getEstado() != EstadoSunat.ACEPTADO || c.getDocumentId() == null) {
+            throw new ReglaNegocioException("El comprobante " + venta.getNumeroComprobante()
+                    + " no tiene una baja pendiente: SUNAT no lo había aceptado");
+        }
+        return enviarBaja(venta, MOTIVO_ANULACION);
+    }
+
+    private EstadoBaja enviarBaja(Venta venta, String motivo) {
+        ComunicacionBaja baja = venta.getBaja();
+        baja.setIntentos(baja.getIntentos() + 1);
+        baja.setFechaUltimoIntento(LocalDateTime.now());
         try {
-            RespuestaFacturacion r = proveedor.anular(c.getDocumentId(), motivo);
-            c.setMensaje("Baja enviada (" + r.estado() + "): " + r.mensaje());
+            RespuestaFacturacion r = proveedor.anular(venta.getSunat().getDocumentId(), motivo);
+            EstadoBaja estado = switch (r.estado()) {
+                case ACEPTADO -> EstadoBaja.ACEPTADA;
+                case PENDIENTE, EXCEPCION -> EstadoBaja.PENDIENTE;
+                default -> EstadoBaja.ERROR;
+            };
+            baja.setEstado(estado);
+            if (estado == EstadoBaja.ACEPTADA) {
+                baja.setFechaAceptacion(LocalDateTime.now());
+                baja.setFechaSiguienteIntento(null);
+            } else {
+                baja.setFechaSiguienteIntento(LocalDateTime.now().plus(esperaReintento(baja.getIntentos())));
+            }
+            baja.setMensaje("Baja " + r.estado() + ": " + r.mensaje());
         } catch (RuntimeException e) {
-            c.setMensaje("La venta se anuló pero la baja no llegó a " + proveedor.nombre() + ": " + e.getMessage());
+            log.warn("No se pudo enviar la baja de {}: {}", venta.getNumeroComprobante(), e.getMessage());
+            baja.setEstado(EstadoBaja.ERROR);
+            baja.setFechaSiguienteIntento(LocalDateTime.now().plus(esperaReintento(baja.getIntentos())));
+            baja.setMensaje("No se pudo enviar la baja a " + proveedor.nombre() + ": " + e.getMessage());
         }
+        return baja.getEstado();
+    }
+
+    static Duration esperaReintento(int intentos) {
+        int exponente = Math.clamp(intentos - 1, 0, 5);
+        return Duration.ofMinutes(Math.min(30, 1L << exponente));
     }
 
     public int siguienteCorrelativo(String tipo, String serie, int sugeridoLocal) {

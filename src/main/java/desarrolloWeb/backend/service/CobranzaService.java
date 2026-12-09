@@ -14,6 +14,7 @@ import desarrolloWeb.backend.entity.FormaPago;
 import desarrolloWeb.backend.entity.Nota;
 import desarrolloWeb.backend.entity.TipoNota;
 import desarrolloWeb.backend.entity.Venta;
+import desarrolloWeb.backend.evento.EventosContables.CobroContabilizableEvent;
 import desarrolloWeb.backend.exception.RecursoNoEncontradoException;
 import desarrolloWeb.backend.exception.ReglaNegocioException;
 import desarrolloWeb.backend.repository.CobroRepository;
@@ -21,6 +22,7 @@ import desarrolloWeb.backend.repository.NotaRepository;
 import desarrolloWeb.backend.repository.VentaRepository;
 import desarrolloWeb.backend.util.CalculadoraCobranza;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -46,6 +48,8 @@ public class CobranzaService {
     private final CobroRepository cobroRepository;
     private final NotaRepository notaRepository;
     private final Clock reloj;
+    @Autowired(required = false)
+    private ApplicationEventPublisher eventPublisher;
 
     @Autowired
     public CobranzaService(VentaRepository ventaRepository, CobroRepository cobroRepository, NotaRepository notaRepository) {
@@ -131,7 +135,10 @@ public class CobranzaService {
         c.setReferencia(datos.referencia() == null || datos.referencia().isBlank() ? null : datos.referencia().trim());
         c.setRegistradoPor(usuario);
         c.setRegistradoEn(LocalDateTime.now(reloj));
-        cobroRepository.save(c);
+        Cobro guardado = cobroRepository.save(c);
+        if (eventPublisher != null) eventPublisher.publishEvent(new CobroContabilizableEvent(guardado.getId(),
+                v.getId(), v.getNumeroComprobante(), guardado.getFecha(), guardado.getMonto(), guardado.getMedio().name(),
+                guardado.getReferencia(), v.getCliente().getDocumento(), usuario));
         return estadoDeCuenta(v.getId());
     }
 

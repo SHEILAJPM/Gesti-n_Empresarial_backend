@@ -4,6 +4,9 @@ import desarrolloWeb.backend.dto.MarcarUbicacionRequest;
 import desarrolloWeb.backend.entity.FotoAsistencia;
 import desarrolloWeb.backend.entity.IntentoMarcacion;
 import desarrolloWeb.backend.entity.Marcacion;
+import desarrolloWeb.backend.entity.EstadoPlanilla;
+import desarrolloWeb.backend.entity.Planilla;
+import desarrolloWeb.backend.entity.PlanillaDetalle;
 import desarrolloWeb.backend.entity.Rol;
 import desarrolloWeb.backend.entity.Sede;
 import desarrolloWeb.backend.entity.TipoMarcacion;
@@ -153,6 +156,41 @@ class PortalServiceTest {
         assertTrue(error.getMessage().contains("foto"), error.getMessage());
         verify(marcacionRepository, never()).save(any());
         verify(intentoRepository, never()).save(any());
+    }
+
+    @Test
+    void elTrabajadorConfirmaLaRecepcionDeSuBoletaUnaSolaVez() {
+        Planilla planilla = new Planilla();
+        planilla.setAnio(2026);
+        planilla.setMes(9);
+        planilla.setEstado(EstadoPlanilla.APROBADA);
+        planilla.setFechaPago(AHORA.toLocalDate());
+        PlanillaDetalle detalle = new PlanillaDetalle();
+        detalle.setTrabajadorId(7L);
+        detalle.setPlanilla(planilla);
+        detalle.setNombres("Rosa Díaz");
+        detalle.setDocumentoIdentidad("70000007");
+        detalle.setFechaIngreso(AHORA.toLocalDate().minusYears(1));
+        detalle.setSueldoBase(new BigDecimal("1500.00"));
+        detalle.setAsignacionFamiliar(BigDecimal.ZERO);
+        detalle.setDiasLaborados(30);
+        detalle.setRemuneracionBruta(new BigDecimal("1500.00"));
+        detalle.setSistemaPension("ONP");
+        detalle.setTasaPension(new BigDecimal("0.13"));
+        detalle.setDescuentoPension(new BigDecimal("195.00"));
+        detalle.setEssalud(new BigDecimal("135.00"));
+        detalle.setNeto(new BigDecimal("1305.00"));
+        when(detalleRepository.findByTrabajadorIdAndPlanilla_AnioAndPlanilla_MesAndPlanilla_Estado(
+                7L, 2026, 9, EstadoPlanilla.APROBADA)).thenReturn(Optional.of(detalle));
+        when(detalleRepository.save(detalle)).thenReturn(detalle);
+
+        var recibida = portal.confirmarRecepcionBoleta("vendedor1", 2026, 9);
+        var recibidaDeNuevo = portal.confirmarRecepcionBoleta("vendedor1", 2026, 9);
+
+        assertEquals(AHORA, recibida.recibidaEn());
+        assertEquals("vendedor1", recibida.recibidaPor());
+        assertEquals(recibida.recibidaEn(), recibidaDeNuevo.recibidaEn());
+        verify(detalleRepository).save(detalle);
     }
 
     @Test
