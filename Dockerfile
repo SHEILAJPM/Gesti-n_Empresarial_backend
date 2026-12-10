@@ -12,5 +12,5 @@ COPY --from=build /app/target/*.jar app.jar
 ENV TZ=America/Lima
 # Planes gratuitos tienen ~512 MB: la JVM usa como máximo el 75 %
 ENV JAVA_OPTS="-XX:MaxRAMPercentage=75 -XX:+UseSerialGC"
-EXPOSE 8080
+EXPOSE 10000
 CMD ["sh", "-c", "java $JAVA_OPTS -jar app.jar"]
