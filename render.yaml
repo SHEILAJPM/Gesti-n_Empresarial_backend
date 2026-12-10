@@ -4,14 +4,14 @@ services:
     name: gestion-empresarial-backend
     runtime: docker
     plan: free
-    healthCheckPath: /v3/api-docs
+    healthCheckPath: /health
     envVars:
       - key: DATABASE_URL
         sync: false
       - key: JWT_SECRET
         generateValue: true
       - key: CORS_ORIGENES
-        sync: false
+        value: https://gesti-n-empresarial-frontend.onrender.com
       - key: DECOLECTA_TOKEN
         sync: false
       - key: ADMIN_PASSWORD
