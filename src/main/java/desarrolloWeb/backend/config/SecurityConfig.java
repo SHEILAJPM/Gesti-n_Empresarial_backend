@@ -96,6 +96,9 @@ public class SecurityConfig {
                 .requestMatchers(HttpMethod.OPTIONS, "/**")
                     .permitAll()
 
+                .requestMatchers(HttpMethod.GET, "/health")
+                    .permitAll()
+
                 .requestMatchers(consolaLocal)
                     .permitAll()
 
