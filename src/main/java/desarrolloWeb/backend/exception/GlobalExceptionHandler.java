@@ -14,6 +14,7 @@ import org.springframework.security.core.AuthenticationException;
 import org.springframework.validation.FieldError;
 import org.springframework.web.HttpMediaTypeNotSupportedException;
 import org.springframework.web.HttpRequestMethodNotSupportedException;
+import org.springframework.web.context.request.async.AsyncRequestNotUsableException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
@@ -131,8 +132,28 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(Exception.class)
     public ResponseEntity<ErrorResponse> manejarInesperado(Exception ex, HttpServletRequest req) {
+        if (esClienteDesconectado(ex)) {
+            log.debug("El cliente cerró la conexión durante la respuesta de {}: {}",
+                    req.getRequestURI(), ex.getMessage());
+            return null;
+        }
         log.error("Error no controlado en {}", req.getRequestURI(), ex);
         return responder(HttpStatus.INTERNAL_SERVER_ERROR, "Ocurri\u00f3 un error interno. Int\u00e9ntelo de nuevo m\u00e1s tarde.", req);
+    }
+
+    private boolean esClienteDesconectado(Throwable ex) {
+        for (Throwable actual = ex; actual != null; actual = actual.getCause()) {
+            if (actual instanceof AsyncRequestNotUsableException
+                    || actual instanceof org.apache.catalina.connector.ClientAbortException) {
+                return true;
+            }
+            String mensaje = actual.getMessage();
+            if (mensaje != null && (mensaje.contains("Connection reset by peer")
+                    || mensaje.contains("Broken pipe"))) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private ResponseEntity<ErrorResponse> responder(HttpStatus status, String mensaje, HttpServletRequest req) {
