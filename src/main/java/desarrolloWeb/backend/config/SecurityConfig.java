@@ -191,11 +191,11 @@ public class SecurityConfig {
 
                 // Inventario: Almacén registra ingresos, salidas y conteos; quien vende, factura o revisa consulta el stock.
                 // La lista de compras para vincular ingresos solo la ve quien recibe mercadería
-                // Almacenes: los consulta quien ve el inventario; los crea o desactiva Administración
+                // Almacenes: los consulta quien ve el inventario; los crean o desactivan Administración y Almacén
                 .requestMatchers(HttpMethod.GET, "/api/almacenes")
                     .hasAnyRole("ADMIN", "ADMINISTRACION", "CONTABILIDAD", "ALMACEN", "VENDEDOR")
                 .requestMatchers("/api/almacenes", "/api/almacenes/**")
-                    .hasAnyRole("ADMIN", "ADMINISTRACION")
+                    .hasAnyRole("ADMIN", "ADMINISTRACION", "ALMACEN")
 
                 // Cotizaciones: las arman quienes venden; Contabilidad las consulta
                 .requestMatchers(HttpMethod.GET, "/api/cotizaciones", "/api/cotizaciones/**")

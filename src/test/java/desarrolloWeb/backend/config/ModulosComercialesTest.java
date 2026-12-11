@@ -27,6 +27,7 @@ import java.time.LocalDateTime;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.httpBasic;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -120,6 +121,41 @@ class ModulosComercialesTest {
         // Con stock no se puede desactivar
         mvc.perform(patch("/api/almacenes/" + callaoId + "/estado?activo=false").with(httpBasic("admin", "Admin123")))
                 .andExpect(status().isConflict());
+    }
+
+    @Test
+    @DisplayName("Rol Almacén: crea su almacén, traslada, hace el conteo físico y ve el historial; Vendedor no edita almacenes")
+    void rolAlmacen() throws Exception {
+        var almacenero = user("almacen.prueba").roles("ALMACEN");
+        mvc.perform(post("/api/almacenes").with(user("vendedor.prueba").roles("VENDEDOR"))
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"codigo\":\"SUR\",\"nombre\":\"Almacén Sur\"}"))
+                .andExpect(status().isForbidden());
+        String sur = mvc.perform(post("/api/almacenes").with(almacenero)
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"codigo\":\"SUR\",\"nombre\":\"Almacén Sur\"}"))
+                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
+        String surId = id(sur);
+
+        // Traslado de 12 al almacén Sur y conteo físico: allí solo hay 10 (faltan 2)
+        mvc.perform(post("/api/inventario/movimientos").with(almacenero).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"operacion\":\"TRASLADO\",\"almacenDestinoId\":" + surId + ",\"lineas\":[{\"productoId\":"
+                                + papel.getId() + ",\"cantidad\":12}]}"))
+                .andExpect(status().isCreated());
+        mvc.perform(post("/api/inventario/movimientos").with(almacenero).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"operacion\":\"AJUSTE\",\"almacenId\":" + surId + ",\"referencia\":\"Conteo físico\",\"lineas\":[{\"productoId\":"
+                                + papel.getId() + ",\"cantidad\":10}]}"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$[0].tipo").value("SALIDA"))
+                .andExpect(jsonPath("$[0].cantidad").value(2.0));
+
+        // Historial del almacén Sur: el ajuste primero, luego la entrada del traslado; nada del principal
+        mvc.perform(get("/api/inventario/almacenes/" + surId + "/movimientos").with(almacenero))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(2))
+                .andExpect(jsonPath("$[0].motivo").value("AJUSTE"))
+                .andExpect(jsonPath("$[1].motivo").value("TRASLADO_ENTRADA"))
+                .andExpect(jsonPath("$[1].saldoAlmacen").value(12.0));
+        mvc.perform(get("/api/inventario").with(almacenero))
+                .andExpect(jsonPath("$[?(@.codigo == 'PAP-01')].stock").value(48.0));
     }
 
     @Test

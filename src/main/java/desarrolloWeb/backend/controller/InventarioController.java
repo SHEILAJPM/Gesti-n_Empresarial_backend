@@ -42,6 +42,13 @@ public class InventarioController {
         return ResponseEntity.ok(inventarioService.kardex(productoId, almacenId));
     }
 
+    /* Historial de un almacén: lo usa su ficha en la pantalla de Almacenes */
+    @GetMapping("/almacenes/{almacenId}/movimientos")
+    public ResponseEntity<List<Movimiento>> movimientosDeAlmacen(@PathVariable Long almacenId,
+            @org.springframework.web.bind.annotation.RequestParam(defaultValue = "50") int limite) {
+        return ResponseEntity.ok(inventarioService.movimientosDeAlmacen(almacenId, limite));
+    }
+
     @GetMapping("/motivos")
     public ResponseEntity<Motivos> motivos() {
         return ResponseEntity.ok(inventarioService.motivos());

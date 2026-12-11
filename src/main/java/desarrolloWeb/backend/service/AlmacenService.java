@@ -42,7 +42,7 @@ public class AlmacenService {
                 .toList();
     }
 
-    @PreAuthorize("hasAnyRole('ADMIN', 'ADMINISTRACION')")
+    @PreAuthorize("hasAnyRole('ADMIN', 'ADMINISTRACION', 'ALMACEN')")
     @Transactional
     public AlmacenResponse crear(AlmacenRequest datos) {
         if (almacenRepository.existsByCodigo(datos.codigo())) {
@@ -54,7 +54,7 @@ public class AlmacenService {
         return respuesta(almacenRepository.save(a), 0);
     }
 
-    @PreAuthorize("hasAnyRole('ADMIN', 'ADMINISTRACION')")
+    @PreAuthorize("hasAnyRole('ADMIN', 'ADMINISTRACION', 'ALMACEN')")
     @Transactional
     public AlmacenResponse actualizar(Long id, AlmacenRequest datos) {
         Almacen a = obtener(id);
@@ -67,7 +67,7 @@ public class AlmacenService {
     }
 
     /* Para desactivarlo debe estar vacío (trasladar antes su mercadería) y no ser el principal */
-    @PreAuthorize("hasAnyRole('ADMIN', 'ADMINISTRACION')")
+    @PreAuthorize("hasAnyRole('ADMIN', 'ADMINISTRACION', 'ALMACEN')")
     @Transactional
     public AlmacenResponse cambiarEstado(Long id, boolean activo) {
         Almacen a = obtener(id);

@@ -13,6 +13,18 @@ public interface MovimientoStockRepository extends JpaRepository<MovimientoStock
     /* Kárdex de un producto, del más reciente al más antiguo */
     List<MovimientoStock> findTop500ByProductoIdOrderByFechaDescIdDesc(Long productoId);
 
+    /* Movimientos de un almacén, del más reciente al más antiguo. Los anteriores a los almacenes
+       (sin almacén) pertenecen al principal. */
+    @Query("""
+            SELECT m FROM MovimientoStock m
+            JOIN FETCH m.producto
+            LEFT JOIN FETCH m.almacen a
+            WHERE a.id = :almacenId OR (:principal = true AND a IS NULL)
+            ORDER BY m.fecha DESC, m.id DESC
+            """)
+    List<MovimientoStock> recientesDeAlmacen(@Param("almacenId") Long almacenId, @Param("principal") boolean principal,
+                                             org.springframework.data.domain.Pageable pagina);
+
     /* Lo que una venta sacó y lo que ya volvió (anulación o notas de crédito) */
     List<MovimientoStock> findByVentaId(Long ventaId);
 

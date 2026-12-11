@@ -163,6 +163,17 @@ public class InventarioService {
                 .toList();
     }
 
+    /* Últimos movimientos de un almacén (entradas, salidas, traslados y ajustes), para su ficha */
+    @Transactional(readOnly = true)
+    public List<Movimiento> movimientosDeAlmacen(Long almacenId, int limite) {
+        Almacen almacen = almacenRepository.findById(almacenId)
+                .orElseThrow(() -> new RecursoNoEncontradoException("No existe el almacén " + almacenId));
+        int tope = Math.max(1, Math.min(200, limite));
+        return movimientoRepository.recientesDeAlmacen(almacen.getId(), almacen.isPrincipal(),
+                        org.springframework.data.domain.PageRequest.of(0, tope))
+                .stream().map(InventarioService::toResponse).toList();
+    }
+
     // ---------- Movimientos que registra Almacén ----------
 
     @PreAuthorize("hasAnyRole('ADMIN', 'ADMINISTRACION', 'ALMACEN')")
